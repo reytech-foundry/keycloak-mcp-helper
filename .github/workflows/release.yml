@@ -1,0 +1,166 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing v-prefixed tag to build"
+        required: true
+        type: string
+      publish:
+        description: "Publish the GitHub Release (false = dry run)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Rerun checks
+    uses: ./.github/workflows/checks.yml
+
+  package:
+    name: Build, verify, attest, and publish
+    needs: checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+    steps:
+      - name: Check out the release source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: Verify tag, package version, and source commit agree
+        run: |
+          set -euo pipefail
+          source_sha="$(git rev-parse HEAD)"
+          tag="$RELEASE_TAG"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::release tag '$tag' is not a v-prefixed version"
+            exit 1
+          fi
+          version="${tag#v}"
+          package_version="$(node -p "require('./package.json').version")"
+          if [ "$package_version" != "$version" ]; then
+            echo "::error::package.json version '$package_version' does not match tag '$tag'"
+            exit 1
+          fi
+          tag_commit="$(git rev-list -n 1 "refs/tags/$tag")"
+          if [ "$tag_commit" != "$source_sha" ]; then
+            echo "::error::tag '$tag' points at $tag_commit, not checked-out $source_sha"
+            exit 1
+          fi
+          echo "SOURCE_SHA=$source_sha" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+
+      - name: Build and inspect the tarball
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          npm pack --pack-destination out
+          tarball="out/keycloak-mcp-helper-${VERSION}.tgz"
+          test -s "$tarball"
+          listing="$(tar -tzf "$tarball")"
+          allowed='^package/(package\.json|README\.md|LICENSE|SECURITY\.md|CHANGELOG\.md|RELEASING\.md|dist/bin/[^/]+\.js|dist/src/[^/]+\.js|examples/[^/]+\.json|docs/opencode-integration\.md)$'
+          while IFS= read -r entry; do
+            [ -z "$entry" ] && continue
+            if [[ ! "$entry" =~ $allowed ]]; then
+              echo "::error::unexpected tarball entry: $entry"
+              exit 1
+            fi
+          done <<< "$listing"
+          for required in package/package.json package/dist/bin/keycloak-mcp-bridge.js package/dist/src/config.js package/LICENSE; do
+            printf '%s\n' "$listing" | grep -Fxq "$required" || {
+              echo "::error::tarball missing $required"
+              exit 1
+            }
+          done
+          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
+
+      - name: Install and invoke the CLI in a clean Node 24 consumer
+        run: |
+          set -euo pipefail
+          consumer="$(mktemp -d)"
+          cd "$consumer"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE/$TARBALL"
+          set +e
+          output="$(env -u KEYCLOAK_MCP_CONFIG ./node_modules/.bin/keycloak-mcp-bridge 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ] || ! printf '%s' "$output" | grep -q CONFIG_MISSING; then
+            echo "::error::installed CLI did not fail closed as expected"
+            exit 1
+          fi
+
+      - name: Write checksums
+        run: |
+          set -euo pipefail
+          (cd out && sha256sum "$(basename "$TARBALL")" > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      - name: Attest build provenance
+        id: provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: out/*.tgz
+
+      - name: Include the provenance bundle
+        if: steps.provenance.outputs.bundle-path != ''
+        run: cp "${{ steps.provenance.outputs.bundle-path }}" "out/${VERSION}.sigstore.json"
+
+      - name: Write release notes
+        env:
+          ATTESTATION_URL: ${{ steps.provenance.outputs.attestation-url }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Release $RELEASE_TAG of the keycloak-mcp-helper CLI package."
+            echo
+            echo "- Source commit: \`$SOURCE_SHA\`"
+            echo "- Package version: \`$VERSION\`"
+            echo "- Runtime: Node.js >=24 (ESM)"
+            echo "- Compatibility: see release evidence attached by the qualifying run"
+            echo "- SHA-256: see SHA256SUMS"
+            echo "- Build provenance: $ATTESTATION_URL"
+          } > "out/RELEASE-NOTES.md"
+
+      - name: Publish immutable GitHub Release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::release $RELEASE_TAG already exists; refusing to overwrite assets"
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            "out/$(basename "$TARBALL")" \
+            out/SHA256SUMS \
+            "out/${VERSION}.sigstore.json" \
+            out/RELEASE-NOTES.md \
+            --title "$RELEASE_TAG" \
+            --notes-file out/RELEASE-NOTES.md \
+            --verify-tag

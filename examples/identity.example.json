@@ -1,0 +1,28 @@
+{
+  "clientIdPrefix": "example-agent-",
+  "claimNamespace": "example",
+  "gatewayAudience": "agentgateway",
+  "executorRole": "executor",
+  "serviceTargets": [
+    {
+      "name": "docs",
+      "serviceAudience": "docs-service",
+      "scope": "docs-service",
+      "executionServiceClient": "docs-service-client",
+      "permissions": ["docs.read", "docs.write"]
+    },
+    {
+      "name": "tasks",
+      "serviceAudience": "tasks-service",
+      "scope": "tasks-service",
+      "executionServiceClient": "tasks-service-client",
+      "permissions": ["tasks.read", "tasks.write", "tasks.update"]
+    }
+  ],
+  "toolRules": [
+    { "target": "docs", "tool": "docs_get_v1", "permission": "docs.read" },
+    { "target": "docs", "tool": "docs_create_v1", "permission": "docs.write" },
+    { "target": "tasks", "tool": "tasks_get_v1", "permission": "tasks.read" },
+    { "target": "tasks", "tool": "tasks_update_v1", "permission": "tasks.update" }
+  ]
+}
