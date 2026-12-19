@@ -22,7 +22,7 @@ they are not runtime or compatibility evidence.
 
 Pre-publication release candidates are signed with the repository verification
 key committed at `release/cosign.pub` (public key only). Its identity is
-`key:release/cosign.pub@sha256:261b713669885c9664a3002f69b672ed1e14b1f8073c32405698cb768db2d325`.
+`key:release/cosign.pub@sha256:37f13c9dc614ae278201fe89850254f4c295742ee926daf022ea38be0bbb1cf2`.
 
 Verify a candidate tarball and its Sigstore bundle from the repository checkout:
 

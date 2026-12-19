@@ -5,6 +5,9 @@ versioning.
 
 ## 1.0.0
 
+- Release-candidate provenance signing key rotated: `release/cosign.pub` and
+  the documented release-key identity now identify the current candidate
+  verification key.
 - First public release of the CLI-first `keycloak-mcp-helper` package.
 - Published package ships compiled ESM `.js` files from the retained TypeScript
   sources, so a clean Node 24 consumer install does not rely on TypeScript
