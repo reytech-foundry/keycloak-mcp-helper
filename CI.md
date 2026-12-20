@@ -16,8 +16,11 @@ Required host-independent checks:
 
 The `Conventional PR title` and `Pinned actions and no-overwrite` policy checks
 run in `.github/workflows/policy.yml` for every pull request, including
-Dependabot pull requests. Dependency pull requests receive no signing secrets,
-draft write permissions, or bypass, and never auto-merge.
+Dependabot pull requests. The pinned-actions check requires each third-party
+Action to use a full commit SHA with a `# vX.Y.Z` label that matches the
+upstream repository tag, to use a single pin per Action, and to avoid overwrite
+flags. Dependency pull requests receive no signing secrets, draft write
+permissions, or bypass, and never auto-merge.
 
 Release automation:
 
