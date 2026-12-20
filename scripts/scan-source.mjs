@@ -20,11 +20,11 @@ export const FORBIDDEN_PATH_RULES = [
 export const SECRET_CONTENT_RULES = [
   {
     id: "private-key-block",
-    re: /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[[\r\n]+(?:[A-Za-z0-9+/=]{32,}[[\r\n]+){1,}-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/,
+    re: /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\r\n]+(?:[A-Za-z0-9+/=]{32,}[\r\n]+){1,}-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/,
   },
   {
     id: "openssh-private-key-block",
-    re: /-----BEGIN OPENSSH PRIVATE KEY-----[[\r\n]+(?:[A-Za-z0-9+/=]{16,}[[\r\n]+){1,}-----END OPENSSH PRIVATE KEY-----/,
+    re: /-----BEGIN OPENSSH PRIVATE KEY-----[\r\n]+(?:[A-Za-z0-9+/=]{16,}[\r\n]+){1,}-----END OPENSSH PRIVATE KEY-----/,
   },
   {
     id: "github-token",
