@@ -79,7 +79,7 @@ The tag-driven workflow produces exactly six assets for
 | `keycloak-mcp-helper-X.Y.Z.tgz.sigstore.json` | Key-based Cosign blob signature for that exact tarball (`--tlog-upload=false`, no transparency log) |
 | `keycloak-mcp-helper-source-<short-sha>.tar.gz` | Deterministic `git archive` of the tagged commit with a single root prefix, built twice identically; includes tracked `release/cosign.pub` and excludes `.git` and generated output |
 | `SHA256SUMS` | Exactly three lines in this order: package tarball, source archive, package signature bundle |
-| `RELEASE-NOTES.md` | Release Please changelog plus source commit, Node runtime, Keycloak/Agentgateway compatibility, checksum/signature/provenance links, asset digests, and qualification status; also set as the draft body |
+| `RELEASE-NOTES.md` | Release Please changelog plus source commit, Node runtime, Keycloak/Agentgateway compatibility, checksum/signature/provenance links, digests for the other five assets, and qualification status; the draft body adds the digest of the uploaded `RELEASE-NOTES.md` asset so all six asset digests are present |
 | `cosign-release.pub` | Byte-for-byte copy of tracked `release/cosign.pub` |
 
 `SHA256SUMS` layout (three entries, two-space delimiter):
@@ -114,11 +114,17 @@ The tag-driven workflow produces exactly six assets for
   before upload and again after authenticated draft readback.
 - After upload, all six assets are downloaded back with authenticated read
   access and checked for exact filenames, byte lengths, checksums, tracked-key
-  signature, provenance, and byte-for-byte public-key copy. The draft is then
-  updated with `RELEASE-NOTES.md` and re-asserted as still unpublished.
+  signature, provenance, and byte-for-byte public-key copy. The draft body is
+  then updated with all six asset digests (the uploaded `RELEASE-NOTES.md`
+  asset itself lists the other five because a file cannot contain its own
+  SHA-256), re-checked for every digest row, and re-asserted as still
+  unpublished.
 
-All third-party Actions are pinned by full 40-character commit SHA, downloaded
-tools are pinned by version and digest (Cosign v2.5.2), checkouts use
+All third-party Actions are pinned by full 40-character commit SHA with a
+`# vX.Y.Z` label; the policy check resolves the upstream repository tag and
+fails closed on a missing label, a label/SHA mismatch, an unreachable or
+missing tag, or multiple pins for one action. Downloaded tools are pinned by
+version and digest (Cosign v2.5.2), checkouts use
 `persist-credentials: false`, and only the protected `release` tag job receives
 draft write, attestation, or signing permissions. Pull-request and dependency
 jobs are read-only and receive no signing or environment secrets.

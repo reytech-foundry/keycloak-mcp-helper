@@ -23,7 +23,9 @@ import {
   selectDraftRelease,
   sha256File,
   verifyChecksums,
+  verifyReleaseNotesDigests,
   writeChecksums,
+  writeReleaseNotes,
 } from "../scripts/release-tools.mjs";
 import { scanFiles } from "../scripts/scan-source.mjs";
 
@@ -203,6 +205,49 @@ test("release notes include commit, runtime, compatibility, links, and qualifica
     "| `keycloak-mcp-helper-1.0.0.tgz` | `" + "e".repeat(64) + "` |",
   ]) {
     assert.ok(text.includes(expected), `missing ${expected}`);
+  }
+});
+
+test("draft notes list all six asset digests while the notes asset records the other five", () => {
+  const out = tempDir("helper-notes-out-");
+  const draftDir = tempDir("helper-notes-draft-");
+  try {
+    const version = "1.0.0";
+    const shortSha = "abcdef012345";
+    const names = assetNames(version, shortSha);
+    writeFileSync(join(out, names.tarball), "tarball-bytes");
+    writeFileSync(join(out, names.bundle), "bundle-bytes");
+    writeFileSync(join(out, names.source), "source-bytes");
+    writeFileSync(join(out, names.checksums), "sums-bytes");
+    writeFileSync(join(out, names.publicKey), "key-bytes");
+    const draftBodyPath = join(draftDir, "draft-notes.md");
+    const result = writeReleaseNotes({
+      outDir: out,
+      draftBodyPath,
+      baseBody: "## [1.0.0]\n\n- initial release",
+      version,
+      shortSha,
+      sourceSha: "a".repeat(40),
+      nodeVersion: "v24.22.3",
+      repo: "reytech-foundry/keycloak-mcp-helper",
+      tag: "v1.0.0",
+      workflowRunUrl: "https://example.invalid/run/1",
+      attestationUrl: "https://example.invalid/attestation/1",
+      keyFingerprint: "d".repeat(64),
+    });
+    const notesPath = join(out, names.notes);
+    assert.equal(sha256File(notesPath), result.notesDigest);
+    assert.ok(!result.content.includes(`| \`${names.notes}\` |`));
+    assert.ok(result.draftBody.includes(`| \`${names.notes}\` | \`${result.notesDigest}\` |`));
+    assert.equal(readFileSync(draftBodyPath, "utf8"), result.draftBody);
+    assert.equal(verifyReleaseNotesDigests(result.draftBody, out, version, shortSha), 6);
+    assert.throws(
+      () => verifyReleaseNotesDigests(result.content, out, version, shortSha),
+      /missing digest row for RELEASE-NOTES.md/,
+    );
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+    rmSync(draftDir, { recursive: true, force: true });
   }
 });
 
