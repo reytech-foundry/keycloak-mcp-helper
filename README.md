@@ -47,6 +47,42 @@ Recommended layout (the paths are examples; choose your own):
 - per-agent private key `0600`, owned by the sandbox user
 - realm public JWKS `0644`
 
+## Version upgrades, rollback, and supported path
+
+**Supported managed path:** on provisioned Paperclip hosts, the supported
+upgrade and rollback path is `paperclip-provisioning`'s side-by-side upgrade
+and rollback flow (`reytech-foundry/paperclip-provisioning`:
+`docs/operations.md` and `docs/components.md`). Provisioning stages a new
+candidate version beside the deployed version under
+`/opt/paperclip-provisioning/<version>`, binds the environment to the new
+locked candidate, and rolls back by restoring the prior version's environment
+binding and removing the current version's enrolled clients, private keys,
+and helper/configuration trees. It never restores a client secret or
+client-secret fallback and never overwrites an existing versioned directory in
+place. Use those documented flows and verification commands rather than
+editing installed helper files or substituting a package in place.
+
+For a standalone consumer upgrade outside a managed provisioning host:
+
+1. Download the next published release's immutable assets and verify
+   `SHA256SUMS`, the Cosign signature with `release/cosign.pub`, and build
+   provenance using the commands in `RELEASING.md`.
+2. Install the verified new tarball (for example
+   `npm install ./keycloak-mcp-helper-X.Y.Z.tgz`) beside the prior version and
+   point `KEYCLOAK_MCP_CONFIG` at the existing non-secret bridge configuration.
+   The helper's version upgrade does not rotate the agent private key, change
+   Keycloak client enrollment, or alter the identity profile.
+3. Restart the bridge and confirm a token mint/renewal works against the
+   current realm JWKS and Agentgateway. Keep the prior version available until
+   the new version is verified.
+
+To roll back a standalone installation, reinstall the previous verified
+release tarball from its immutable published assets, restore its prior
+configuration if changed, restart the bridge, and confirm operation. Do not
+edit, replace, or republish an existing release; fix forward with a new
+version. On a managed Paperclip host, use provisioning's rollback flow instead
+of a manual package rollback.
+
 ## Configuration
 
 See `examples/identity.example.json` for the operator-supplied identity

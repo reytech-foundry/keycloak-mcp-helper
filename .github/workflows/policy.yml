@@ -52,6 +52,7 @@ jobs:
           python3 - <<'PY'
           import pathlib
           import re
+          import subprocess
           import sys
 
           root = pathlib.Path(".github/workflows")
@@ -60,17 +61,64 @@ jobs:
               print("no workflow files found")
               sys.exit(0)
 
-          uses_re = re.compile(r'^\s*(?:-\s+)?uses:\s*([^\s#]+)')
+          uses_re = re.compile(r'^\s*(?:-\s+)?uses:\s*([^\s#]+)(?:\s+#\s*(.*))?$')
           pin_re = re.compile(r'^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@]+)?)@[0-9a-f]{40}$')
+          label_re = re.compile(r'^v[0-9]+(?:\.[0-9]+)*(?:[-+][0-9A-Za-z.-]+)?$')
           overwrite_flag = "-" * 2 + "clobber"
           overwrite_re = re.compile(re.escape(overwrite_flag) + r'\b')
           failures = []
+          seen_by_action = {}
+          tag_cache = {}
+
+          def resolve_upstream_tag(repo, label):
+              key = (repo, label)
+              if key in tag_cache:
+                  return tag_cache[key]
+              try:
+                  proc = subprocess.run(
+                      [
+                          "git",
+                          "ls-remote",
+                          "--tags",
+                          f"https://github.com/{repo}.git",
+                          f"refs/tags/{label}",
+                          f"refs/tags/{label}^{{}}",
+                      ],
+                      capture_output=True,
+                      text=True,
+                      timeout=30,
+                  )
+              except Exception as exc:
+                  tag_cache[key] = (None, f"upstream tag lookup failed for {repo}@{label}: {exc}")
+                  return tag_cache[key]
+              if proc.returncode != 0:
+                  detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else f"exit {proc.returncode}"
+                  tag_cache[key] = (None, f"upstream tag lookup failed for {repo}@{label}: {detail}")
+                  return tag_cache[key]
+              direct = None
+              peeled = None
+              for line in proc.stdout.splitlines():
+                  parts = line.split()
+                  if len(parts) != 2:
+                      continue
+                  sha, ref = parts
+                  if ref == f"refs/tags/{label}^{{}}":
+                      peeled = sha
+                  elif ref == f"refs/tags/{label}":
+                      direct = sha
+              resolved = peeled or direct
+              if not resolved:
+                  tag_cache[key] = (None, f"upstream tag {repo}@{label} was not found")
+              else:
+                  tag_cache[key] = (resolved, None)
+              return tag_cache[key]
 
           for path in files:
               for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                   match = uses_re.match(line)
                   if match:
                       ref = match.group(1).strip().strip("\"'")
+                      label = (match.group(2) or "").strip()
                       if ref.startswith("./"):
                           pass
                       elif ref.startswith("docker://"):
@@ -78,13 +126,38 @@ jobs:
                               failures.append(f"{path}:{lineno}: container action is not digest-pinned: {ref}")
                       elif not pin_re.match(ref):
                           failures.append(f"{path}:{lineno}: action is not pinned to a full commit SHA: {ref}")
+                      elif not label_re.match(label):
+                          failures.append(
+                              f"{path}:{lineno}: action pin must carry a # vX.Y.Z version label: {ref}"
+                          )
+                      else:
+                          action, sha = ref.rsplit("@", 1)
+                          seen_by_action.setdefault(action, set()).add(sha)
+                          repo = "/".join(action.split("/")[:2])
+                          resolved, error = resolve_upstream_tag(repo, label)
+                          if error:
+                              failures.append(f"{path}:{lineno}: cannot verify action pin label for {ref}: {error}")
+                          elif resolved != sha:
+                              failures.append(
+                                  f"{path}:{lineno}: action pin label mismatch for {ref}: "
+                                  f"upstream {repo}@{label} is {resolved}, not {sha}"
+                              )
                   if overwrite_re.search(line):
                       failures.append(f"{path}:{lineno}: forbidden overwrite flag {overwrite_flag}")
+
+          for action, shas in sorted(seen_by_action.items()):
+              if len(shas) > 1:
+                  failures.append(
+                      f"action {action} uses multiple pins across workflows: {', '.join(sorted(shas))}"
+                  )
 
           if failures:
               for failure in failures:
                   print(f"::error::{failure}")
               sys.exit(1)
 
-          print(f"checked {len(files)} workflow files: pinned actions and no-overwrite conventions hold")
+          print(
+              f"checked {len(files)} workflow files: pinned actions, upstream-verified pin labels, "
+              "single-pin consistency, and no-overwrite conventions hold"
+          )
           PY
