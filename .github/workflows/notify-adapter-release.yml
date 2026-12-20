@@ -1,0 +1,53 @@
+name: Notify Adapter Release
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notify-adapter-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  notify-adapter:
+    name: Dispatch human-published helper release to adapter
+    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Mint scoped GitHub App token for the adapter
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: paperclip-podman-adapter
+
+      - name: Send repository_dispatch with only source repository and tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$SOURCE_REPOSITORY" != "reytech-foundry/keycloak-mcp-helper" ]; then
+            echo "::error::unexpected source repository: $SOURCE_REPOSITORY"
+            exit 1
+          fi
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::published release tag is not a v-prefixed version: $RELEASE_TAG"
+            exit 1
+          fi
+          payload="$(jq -cn \
+            --arg repo "$SOURCE_REPOSITORY" \
+            --arg tag "$RELEASE_TAG" \
+            '{event_type: "helper-release-published", client_payload: {source_repository: $repo, tag: $tag}}')"
+          gh api --method POST \
+            "repos/reytech-foundry/paperclip-podman-adapter/dispatches" \
+            --input - <<< "$payload"
