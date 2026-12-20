@@ -43,7 +43,7 @@ jobs:
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
     steps:
       - name: Check out the exact tag
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
@@ -187,6 +187,7 @@ jobs:
             --out "$out" --version "$VERSION" --short-sha "$SHORT_SHA"
           node scripts/release-tools.mjs notes \
             --out "$out" \
+            --draft-body-out "$RUNNER_TEMP/release-work/draft-notes.md" \
             --body "$RUNNER_TEMP/release-work/release-body.md" \
             --version "$VERSION" \
             --short-sha "$SHORT_SHA" \
@@ -289,7 +290,7 @@ jobs:
           set -euo pipefail
           gh release edit "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --notes-file "$RUNNER_TEMP/release-work/out/RELEASE-NOTES.md"
+            --notes-file "$RUNNER_TEMP/release-work/draft-notes.md"
           gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/release-work/releases-final.json"
           node scripts/release-tools.mjs check-draft \
             --releases "$RUNNER_TEMP/release-work/releases-final.json" \
@@ -298,6 +299,7 @@ jobs:
             --mode filled \
             --version "$VERSION" \
             --short-sha "$SHORT_SHA" \
+            --digest-dir "$RUNNER_TEMP/release-work/out" \
             --body-out "$RUNNER_TEMP/release-work/draft-body-final.md"
 
       - name: Record verified unpublished draft readiness
