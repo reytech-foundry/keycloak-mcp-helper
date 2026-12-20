@@ -1,6 +1,6 @@
 {
   "name": "keycloak-mcp-helper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Stdio MCP bridge that mints short-lived Profile-A tokens with private_key_jwt for Agentgateway.",
   "license": "MIT",
   "type": "module",

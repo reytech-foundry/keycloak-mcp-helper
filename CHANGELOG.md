@@ -3,6 +3,22 @@
 All notable changes are documented here. The project follows semantic
 versioning.
 
+## [1.0.1](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.0.0...v1.0.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **helper:** enforce pin labels and emit six-asset draft digests ([3e46dee](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/3e46dee6e3b2383cbc8e86a6ab0fd10e17626505))
+* **helper:** generate six-asset draft note digests ([746af73](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/746af739dbc2736595bff8c7d7f024e58d82b847))
+* **helper:** unify reviewed action pin and complete release documentation ([0224e27](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/0224e27b97c2fcb25b1fa57ec8cfd3faca9f15f0))
+* **helper:** unify reviewed action pin, document upgrades, complete draft note digests ([d5a2325](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/d5a2325e09631a58663decad1b32d4dc947af664))
+* **helper:** verify reviewed action pins and document upgrade/rollback ([568a335](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/568a335ab323a9fddc4c8c7b206e9615b97796c6))
+
+
+### Tests
+
+* **helper:** cover six-asset draft note digests ([729298a](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/729298ab50db1606b8876b50b261f06c18fe66f4))
+
 ## 1.0.0 (2026-12-20)
 
 
