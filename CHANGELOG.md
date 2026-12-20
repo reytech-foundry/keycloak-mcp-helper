@@ -3,6 +3,34 @@
 All notable changes are documented here. The project follows semantic
 versioning.
 
+## 1.0.0 (2026-12-20)
+
+
+### Features
+
+* **release:** add helper release artifact and verification tooling ([c75de37](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/c75de377645f57915bfad21b2fbeb17cb2716774))
+* **release:** add helper release scan and verification tests ([a92a1a7](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/a92a1a7caf62e8338d1b40f8583a9321e18961fb))
+* **release:** add tag-driven helper release workflow ([269de87](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/269de87e75153656a4f58be4bba3dda4f170f25c))
+* **release:** implement helper draft-and-sign pipeline ([b923a0c](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/b923a0c56ad3abe414733790d434bc053bf5dd61))
+* **release:** implement helper draft-and-sign pipeline ([457acff](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/457acff412e7e96d1309165e0c47d765f41d057d))
+
+
+### Bug Fixes
+
+* **release:** correct scan regex escaping ([a536674](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/a536674665c5f084320a25201047824107862958))
+* **release:** keep original blank line in release tool script ([0a75b64](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/0a75b645f95280f08841633a78e218e7808fe9f0))
+
+
+### Documentation
+
+* **release:** document helper draft-and-sign flow ([fe5ffaf](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/fe5ffaf84d31b97af4b801d0986002cb02b2d0ee))
+
+
+### Miscellaneous Chores
+
+* **release:** establish release-automation foundation ([0c8b111](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/0c8b1119c837d25f680fff911ade1190985e5988))
+* **release:** establish release-automation foundation ([d36d788](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/d36d788459b060e23dd0b92f6b28baeb88fba605))
+
 ## 1.0.0
 
 - Release-candidate provenance signing key rotated: `release/cosign.pub` and
