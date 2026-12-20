@@ -18,6 +18,33 @@ they are not runtime or compatibility evidence.
    Agentgateway compatibility, and the evidence actually observed. Do not claim
    hosted-CI results as compatibility evidence.
 
+## Release automation foundation policy
+
+This repository is being migrated to Conventional Commits plus Release Please
+(draft releases only) under the approved release-automation plan. Until the
+pipeline implementation lands, these conventions are already enforced:
+
+- Every pull request title is validated as a Conventional Commit title
+  (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`,
+  `revert`; optional scope; `!` or `BREAKING CHANGE:` for a major change).
+  Squash merging preserves that title. Release Please will map `fix:` to patch,
+  `feat:` to minor, and a breaking-change marker to major, and will create a
+  **draft** GitHub Release that only a person may publish.
+- Protect `main` and `v*` tags; require an up-to-date branch and the named
+  required checks for every dependency pull request. Dependabot and release
+  automation receive no bypass, and no dependency pull request auto-merges or
+  auto-publishes.
+- Signing keys and passphrases live only in protected GitHub `release`
+  environment secrets (`COSIGN_PRIVATE_KEY`, `COSIGN_PASSWORD`). Values are
+  never written to source, logs, release notes, or comments; tracked public
+  keys remain the consumer verification keys.
+- Pin every third-party Action by full 40-character commit SHA and every
+  downloaded tool by version and digest. Checkouts use
+  `persist-credentials: false`. Release jobs never use overwrite flags such as
+  `--clobber`; a missing, published, or already-populated draft fails closed.
+- Dependabot version updates are configured in `.github/dependabot.yml` for
+  GitHub Actions and npm. It only opens reviewable pull requests.
+
 ## Candidate provenance verification
 
 Pre-publication release candidates are signed with the repository verification
