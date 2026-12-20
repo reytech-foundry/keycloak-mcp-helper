@@ -282,6 +282,7 @@ export function inspectSourceArchive(archivePath, { repoRoot, sourceSha, shortSh
   }
   return { files: archiveSorted };
 }
+
 function packOnce(repoRoot, destination, expectedName) {
   rmSync(join(repoRoot, "dist"), { recursive: true, force: true });
   mkdirSync(destination, { recursive: true });
