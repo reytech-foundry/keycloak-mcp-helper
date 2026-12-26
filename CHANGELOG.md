@@ -3,6 +3,24 @@
 All notable changes are documented here. The project follows semantic
 versioning.
 
+## [1.1.0](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.0.1...v1.1.0) (2026-12-26)
+
+
+### Features
+
+* **helper:** add OpenCode bearer authentication plugin ([dfb8673](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/dfb8673cf717a3360d79e6db1beca67cac98b7e5))
+* **helper:** add OpenCode bearer plugin and hardened enrollment (REYA-444, REYA-452) ([2401f7a](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/2401f7af5998164833d12dd89300b090b7a89b35))
+
+
+### Bug Fixes
+
+* **helper:** generalize role/path extension and exercise pinned OpenCode retry path ([2f78a84](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/2f78a8428a236a96c81dd9967ad5d707763fa359))
+
+
+### Documentation
+
+* **helper:** record sanitized OpenCode 1.18.34 retry evidence ([e9cc599](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/e9cc599a0b1a613bdb4d9f66801c95ab27e25d0c))
+
 ## [1.0.1](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.0.0...v1.0.1) (2026-12-20)
 
 
