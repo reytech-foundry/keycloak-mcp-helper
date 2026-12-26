@@ -24,7 +24,7 @@ export const TRACKED_KEY_SHA256 =
   "37f13c9dc614ae278201fe89850254f4c295742ee926daf022ea38be0bbb1cf2";
 export const CHECKSUM_ORDER = ["tarball", "source", "bundle"];
 export const PACKAGE_ENTRY_PATTERN =
-  /^package\/(package\.json|README\.md|LICENSE|SECURITY\.md|CHANGELOG\.md|RELEASING\.md|dist\/bin\/[^/]+\.js|dist\/src\/[^/]+\.js|examples\/[^/]+\.json|docs\/opencode-integration\.md)$/;
+  /^package\/(package\.json|README\.md|LICENSE|SECURITY\.md|CHANGELOG\.md|RELEASING\.md|dist\/bin\/[^/]+\.js|dist\/src\/[^/]+\.js|dist\/plugin\/[^/]+\.js|examples\/[^/]+\.json|docs\/opencode-integration\.md)$/;
 
 export function shortShaOf(sourceSha) {
   if (!/^[0-9a-f]{40}$/.test(sourceSha)) {

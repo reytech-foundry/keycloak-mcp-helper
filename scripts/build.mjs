@@ -8,7 +8,7 @@ const outRoot = join(root, "dist");
 rmSync(outRoot, { recursive: true, force: true });
 
 const sources = [];
-for (const dir of ["bin", "src"]) {
+for (const dir of ["bin", "src", "plugin"]) {
   for (const name of readdirSync(join(root, dir)).sort()) {
     if (name.endsWith(".ts")) sources.push(join(dir, name));
   }
