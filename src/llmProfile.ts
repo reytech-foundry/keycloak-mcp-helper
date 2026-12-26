@@ -12,6 +12,13 @@ import { findForbiddenAgentClaims } from "./profiles.ts";
 export const LLM_SCOPE = "llm.infer";
 export const LLM_ACCESS_TOKEN_LIFETIME_MAX_SECONDS = 120;
 export const LLM_MAX_CLOCK_SKEW_SECONDS = 15;
+/**
+ * Canonical exact gateway path allowlist. Keep this default in lockstep with
+ * the rendered provisioning bridge config (`roles/podman_environment/templates/
+ * bridge.json.j2`), the gateway path policy (`agentgateway_llm_allowed_paths`),
+ * and `docs/model-routing-registry.yml`; adding an approved path requires
+ * updating every location. Prefix or wildcard paths are never allowed.
+ */
 export const DEFAULT_ALLOWED_GATEWAY_PATHS: readonly string[] = Object.freeze([
   "/v1/models",
   "/v1/chat/completions",

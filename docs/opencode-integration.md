@@ -16,7 +16,7 @@ Add this local MCP entry to the agent's OpenCode configuration (for example
       "type": "local",
       "command": [
         "node",
-        "/opt/keycloak-mcp-helper/node_modules/keycloak-mcp-helper/dist/bin/keycloak-mcp-bridge.js"
+        "/opt/keycloak-mcp-helper/dist/bin/keycloak-mcp-bridge.js"
       ],
       "environment": {
         "KEYCLOAK_MCP_CONFIG": "/run/example/agents/alpha7/bridge.json",
@@ -126,7 +126,7 @@ managed aliases are exposed:
 {
   "plugin": [
     [
-      "/opt/keycloak-mcp-helper/node_modules/keycloak-mcp-helper/dist/plugin/opencode-agentgateway-auth.js",
+      "/opt/keycloak-mcp-helper/dist/plugin/opencode-agentgateway-auth.js",
       { "configPath": "/run/example/agents/alpha7/bridge.json" }
     ]
   ],
@@ -161,9 +161,8 @@ block:
 ```json
 {
   "llm": {
-    "expectedArchitect": false,
-    "forbiddenRoles": ["reviewer"],
-    "requiredRoles": [],
+    "requiredRoles": ["reviewer"],
+    "forbiddenRoles": ["architect"],
     "expectedSubject": "service-account-alpha7"
   }
 }
@@ -173,20 +172,54 @@ block:
   defaults to exactly `/v1/models` and `/v1/chat/completions`; requests to any
   other origin, path, query, fragment, credentials, or redirect are refused
   before a bearer is disclosed.
-- `expectedArchitect` is `true` for the CTO architect and `false` (default) for
-  every other agent. `requiredRoles`/`forbiddenRoles` add exact role checks;
-  `expectedSubject` binds the token `sub` when supplied.
+- `requiredRoles` and `forbiddenRoles` accept arbitrary exact Keycloak realm
+  role names. A new specialized model role (for example `reviewer` in a
+  fake-only fixture) is granted by listing it in `requiredRoles` (for example
+  `["reviewer"]`) and listing any incompatible roles in `forbiddenRoles`; no
+  helper code change is needed for another role name. Missing required roles
+  fail with `ROLE_MISSING` and unexpected forbidden roles with
+  `ROLE_UNEXPECTED`. `expectedArchitect` remains a backwards-compatible
+  shorthand: `true` adds `architect` to `requiredRoles` and `false` adds
+  `architect` to `forbiddenRoles` (keeping the `ARCHITECT_ROLE_*` codes).
+  `expectedSubject` binds the token `sub` when supplied. When provisioning
+  renders a new specialized alias, emit its exact role through
+  `requiredRoles` instead of adding another alias-specific flag.
+- `allowedPaths` defaults to the exact canonical gateway path allowlist
+  rendered by provisioning (`roles/podman_environment/templates/
+  bridge.json.j2`). Adding an approved exact path requires changing every
+  location: this helper's `DEFAULT_ALLOWED_GATEWAY_PATHS` in
+  `src/llmProfile.ts`, the rendered bridge `llm.allowedPaths`, the gateway
+  path policy (`agentgateway_llm_allowed_paths` in
+  `roles/agentgateway/defaults/main.yml`, consumed by
+  `roles/agentgateway/templates/config.yaml.j2`), the route path in the
+  gateway configuration, and `docs/model-routing-registry.yml`. Prefixes,
+  wildcards, and unregistered paths remain denied.
 - Staging CA trust is preserved through the standard runtime environment
   (`NODE_EXTRA_CA_CERTS=/run/paperclip/config/staging-ca-roots.pem`); the
   plugin uses the native fetch implementation and does not disable TLS
   verification.
 - The loader returns `timeout: false`, `headerTimeout: false`, and
-  `chunkTimeout: false` so OpenCode's timeout wrapper cannot turn a retryable
-  timeout error into a replay. The plugin normalizes 401, 408, 429, 5xx,
-  redirect, connection, timeout, and mid-stream failures into a terminal,
-  sanitized, non-retryable response/error. Existing `maxRetries` settings
-  cannot replay a non-idempotent chat request; the original upstream status is
-  retained in `x-agentgateway-upstream-status` for operators.
+  `chunkTimeout: false` to disable OpenCode's provider timeout wrapper; this
+  setting by itself is not no-replay evidence. The plugin normalizes 401, 403,
+  408, 429, 5xx, redirect, connection, timeout, and mid-stream failures into a
+  terminal, sanitized, non-retryable response/error, and the original upstream
+  status is retained in `x-agentgateway-upstream-status` for operators.
+  No-replay is exercised through the actual pinned OpenCode 1.18.34 path by
+  `test/opencodePath.test.ts` (using loopback fake token, selected-provider,
+  and alternate-provider endpoints) for 401, 408, 429, 500, timeout,
+  connection failure, and mid-stream failure; it asserts at most one attempt
+  to the selected provider, zero attempts to the other provider, no alternate
+  model/provider selection, and a surfaced sanitized failure. Run it with
+  `OPENCODE_BIN=/path/to/opencode node --test test/opencodePath.test.ts` (set
+  `OPENCODE_PATH_EVIDENCE_OUT=/tmp/opencode-retry-evidence.json` to record
+  sanitized evidence). The test skips only when the pinned OpenCode 1.18.34
+  binary or its plugin dependency is unavailable.
+- OpenCode staged configuration should still disable automatic auxiliary
+  calls (`agent.title.disable`, `agent.summary.disable`,
+  `agent.compaction.disable`, and `compaction.auto: false`) so a canary with
+  zero auxiliary-call allowance makes no extra requests. The OpenCode title
+  path passes `retries: 2` and is not separately exercised by the main
+  chat-path evidence above.
 - The provider placeholder auth entry and all config values are non-secret.
   The plugin and provider configuration contain no provider key or bearer
   token; Agentgateway alone holds provider credentials.

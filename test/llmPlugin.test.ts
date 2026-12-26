@@ -80,7 +80,7 @@ test("plugin loads offline by absolute path and exposes the auth loader hook", a
   assert.equal(parsed.methods >= 1, true);
 });
 
-test("auth.loader returns only a non-secret placeholder, pinned fetch, and zero AI-SDK retries", async () => {
+test("auth.loader returns only a non-secret placeholder, pinned fetch, and disabled provider timeouts", async () => {
   const fixture = writePluginFixture();
   const previousGatewayConfigPath = process.env.KEYCLOAK_LLM_CONFIG;
   const previousProxy = process.env.HTTPS_PROXY;

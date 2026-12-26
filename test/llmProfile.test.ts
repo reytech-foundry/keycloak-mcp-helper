@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseLlmProfileConfig, validateLlmClaims, verifyLlmAccessToken } from "../src/llmProfile.ts";
+import {
+  DEFAULT_ALLOWED_GATEWAY_PATHS,
+  parseLlmProfileConfig,
+  validateLlmClaims,
+  verifyLlmAccessToken,
+} from "../src/llmProfile.ts";
 import { base64urlDecode, base64urlEncode } from "../src/jwt.ts";
 import {
   AGENT_ID,
@@ -146,4 +151,43 @@ test("LLM profile configuration fails closed on invalid allowlists, origin, and 
   );
   assert.deepEqual(parsed.allowedPaths, ["/v1/models", "/v1/chat/completions", "/v1/embeddings"]);
   assert.equal(parsed.gatewayOrigin, "https://gateway.example.com");
+});
+
+test("LLM profile supports a new specialized reviewer role while denying unregistered roles and paths", () => {
+  const reviewerLlm = parseLlmProfileConfig(
+    {
+      requiredRoles: ["reviewer"],
+      forbiddenRoles: ["unregistered-role"],
+    },
+    { gatewayUrl: GATEWAY_URL, executorRole: TEST_IDENTITY.executorRole },
+  );
+  const missing = mintAgentgatewayLlmToken({ now: NOW });
+  const missingResult = validateLlmClaims(missing.claims, context(reviewerLlm));
+  assert.equal(missingResult.ok, false);
+  assert.ok(missingResult.errors.includes("ROLE_MISSING"));
+
+  const unregistered = mintAgentgatewayLlmToken({
+    now: NOW,
+    roles: ["executor", "reviewer", "unregistered-role"],
+  });
+  const unregisteredResult = validateLlmClaims(unregistered.claims, context(reviewerLlm));
+  assert.equal(unregisteredResult.ok, false);
+  assert.ok(unregisteredResult.errors.includes("ROLE_UNEXPECTED"));
+
+  const reviewer = mintAgentgatewayLlmToken({
+    now: NOW,
+    roles: ["executor", "reviewer"],
+  });
+  const reviewerResult = validateLlmClaims(reviewer.claims, context(reviewerLlm));
+  assert.equal(reviewerResult.ok, true, reviewerResult.errors.join(","));
+  assert.equal(reviewerResult.roles?.includes("reviewer"), true);
+});
+
+test("LLM profile default path allowlist matches the rendered exact gateway paths", () => {
+  assert.deepEqual(DEFAULT_ALLOWED_GATEWAY_PATHS, ["/v1/models", "/v1/chat/completions"]);
+  const parsed = parseLlmProfileConfig(undefined, {
+    gatewayUrl: GATEWAY_URL,
+    executorRole: TEST_IDENTITY.executorRole,
+  });
+  assert.deepEqual(parsed.allowedPaths, ["/v1/models", "/v1/chat/completions"]);
 });

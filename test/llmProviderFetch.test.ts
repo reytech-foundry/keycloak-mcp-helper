@@ -90,6 +90,7 @@ test("refuses wrong origins, paths, queries, credentials, and trailing slashes b
     "http://gateway.example.com/v1/chat/completions",
     "https://gateway.example.com:8443/v1/chat/completions",
     "https://gateway.example.com/v1/responses",
+    "https://gateway.example.com/v1/embeddings",
     "https://gateway.example.com/v1/chat/completions/",
     "https://gateway.example.com/v1/models?x=1",
     "https://gateway.example.com/v1/models#frag",

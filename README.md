@@ -116,8 +116,10 @@ separate single-purpose `llm.infer` token with the same `private_key_jwt`
 configuration, injects it only for the exact gateway origin and allowed `/v1`
 paths, refuses redirects, renews in memory after 60 seconds, and normalizes
 transient failures so neither OpenCode retry layer can replay a chat request.
-See `docs/opencode-integration.md` for the OpenCode provider/plugin
-configuration and placeholder auth entry requirements.
+`test/opencodePath.test.ts` exercises the actual pinned OpenCode 1.18.34 path
+with loopback fake endpoints; see `docs/opencode-integration.md` for the
+OpenCode provider/plugin configuration, generic role/path extension notes, and
+placeholder auth entry requirements.
 
 ### Proxy environment
 
