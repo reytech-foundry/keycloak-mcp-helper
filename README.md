@@ -103,10 +103,21 @@ Every field is required unless marked optional.
 | `identity` | Operator-supplied identity profile (no built-in default) |
 | `requestTimeoutSeconds` | Optional request timeout, 1..60 (default 15) |
 | `readOnlyTools` | Optional exact tool names treated as replay-safe reads |
+| `llm` | Optional LLM plugin profile settings (origin/path allowlist, roles, subject) |
 
 Audience and scope are never taken from a caller: they are derived from the
 selected fixed `target` and the supplied identity profile. A conflicting
 `scope` or `serviceAudience` fails closed.
+
+## LLM bearer plugin
+
+The bundled `dist/plugin/opencode-agentgateway-auth.js` server plugin mints the
+separate single-purpose `llm.infer` token with the same `private_key_jwt`
+configuration, injects it only for the exact gateway origin and allowed `/v1`
+paths, refuses redirects, renews in memory after 60 seconds, and normalizes
+transient failures so neither OpenCode retry layer can replay a chat request.
+See `docs/opencode-integration.md` for the OpenCode provider/plugin
+configuration and placeholder auth entry requirements.
 
 ### Proxy environment
 

@@ -174,3 +174,54 @@ export function tokenEndpoint(
     },
   };
 }
+
+export interface MintLlmOptions {
+  readonly agentId?: string;
+  readonly now?: number;
+  readonly lifetime?: number;
+  readonly issuer?: string;
+  readonly audience?: readonly string[] | string;
+  readonly azp?: string;
+  readonly subject?: string | null;
+  readonly jti?: string | null;
+  readonly scope?: string | null;
+  readonly roles?: readonly string[] | null;
+  readonly extraClaims?: Record<string, unknown>;
+  readonly omitClaims?: readonly string[];
+  readonly key?: SyntheticKey;
+}
+
+export function mintAgentgatewayLlmToken(opts: MintLlmOptions = {}): MintedToken {
+  const identity = TEST_IDENTITY;
+  const agentId = opts.agentId ?? AGENT_ID;
+  const now = opts.now ?? 1_800_000_000;
+  const lifetime = opts.lifetime ?? 120;
+  const jti = opts.jti === undefined ? `jti-llm-synthetic-${randomUUID()}` : opts.jti;
+  const subject = opts.subject === undefined ? `service-account-${agentId}` : opts.subject;
+  const key = opts.key ?? primaryKey();
+  const audience = opts.audience === undefined
+    ? [identity.gatewayAudience]
+    : typeof opts.audience === "string"
+      ? opts.audience
+      : [...opts.audience];
+  const claims: Record<string, unknown> = {
+    iss: opts.issuer ?? ISSUER,
+    aud: audience,
+    azp: opts.azp ?? `${identity.clientIdPrefix}${agentId}`,
+    iat: now,
+    exp: now + lifetime,
+    ...(jti === null ? {} : { jti }),
+    ...(subject === null ? {} : { sub: subject }),
+    ...(opts.scope === null ? {} : { scope: opts.scope ?? "llm.infer" }),
+    ...(opts.roles === null
+      ? {}
+      : { realm_access: { roles: opts.roles ?? [identity.executorRole] } }),
+    ...(opts.extraClaims ?? {}),
+  };
+  for (const claim of opts.omitClaims ?? []) delete claims[claim];
+  return {
+    token: signJwt(claims, { kid: key.kid, privateKey: key.privateKey }),
+    claims,
+    jti: jti ?? "",
+  };
+}
