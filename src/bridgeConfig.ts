@@ -1,17 +1,19 @@
 /**
- * Non-secret per-agent bridge configuration for the Profile-A stdio bridge.
+ * Non-secret per-agent bridge configuration for the Profile-A stdio bridge and
+ * the bundled OpenCode bearer plugin.
  *
  * The config file is safe at 0644: it carries names, paths, and the
  * operator-supplied identity profile. The private key lives at privateKeyPath
  * (0600) and the realm JWKS at jwksFile (public). Audience and scope are never
- * taken from the caller; they are derived from the one fixed target through the
- * operator-supplied identity profile.
+ * taken from the caller; MCP target values and the LLM allowlist are derived
+ * from this operator-supplied configuration.
  */
 import { parseIdentityConfig, type IdentityConfig } from "./config.ts";
 import { isOpaqueAgentId } from "./azp.ts";
 import { deriveTargetRequest, isTargetName, type TargetName } from "./targetMap.ts";
 import { HelperError } from "./secrets.ts";
 import { validateHttpsOrLoopbackUrl, validateHttpsUrl } from "./safety.ts";
+import { parseLlmProfileConfig, type LlmProfileConfig } from "./llmProfile.ts";
 
 export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 15;
 export const MAX_REQUEST_TIMEOUT_SECONDS = 60;
@@ -29,6 +31,7 @@ export interface BridgeConfig {
   readonly readOnlyTools: readonly string[];
   readonly identity: IdentityConfig;
   readonly requestTimeoutSeconds: number;
+  readonly llm: LlmProfileConfig;
 }
 
 const REQUIRED_STRINGS = [
@@ -112,6 +115,17 @@ export function parseBridgeConfig(raw: unknown): BridgeConfig {
   validateHttpsUrl(record.tokenEndpoint, "token_endpoint_must_be_https");
   validateHttpsOrLoopbackUrl(record.gatewayUrl, "gateway_url_invalid");
 
+  let llm: LlmProfileConfig;
+  try {
+    llm = parseLlmProfileConfig(record.llm, {
+      gatewayUrl: record.gatewayUrl as string,
+      executorRole: identity.executorRole,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "llm_config_invalid";
+    configError(message.replace(/^LLM_CONFIG_INVALID:/, ""));
+  }
+
   return {
     issuer: record.issuer as string,
     tokenEndpoint: record.tokenEndpoint as string,
@@ -125,5 +139,6 @@ export function parseBridgeConfig(raw: unknown): BridgeConfig {
     readOnlyTools,
     identity,
     requestTimeoutSeconds,
+    llm,
   };
 }
