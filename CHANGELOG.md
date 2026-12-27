@@ -3,6 +3,40 @@
 All notable changes are documented here. The project follows semantic
 versioning.
 
+## [1.1.0](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.0.1...v1.1.0) (2026-12-26)
+
+
+### Features
+
+* **helper:** add OpenCode bearer authentication plugin ([dfb8673](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/dfb8673cf717a3360d79e6db1beca67cac98b7e5))
+* **helper:** add OpenCode bearer plugin and hardened enrollment (REYA-444, REYA-452) ([2401f7a](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/2401f7af5998164833d12dd89300b090b7a89b35))
+
+
+### Bug Fixes
+
+* **helper:** generalize role/path extension and exercise pinned OpenCode retry path ([2f78a84](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/2f78a8428a236a96c81dd9967ad5d707763fa359))
+
+
+### Documentation
+
+* **helper:** record sanitized OpenCode 1.18.34 retry evidence ([e9cc599](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/e9cc599a0b1a613bdb4d9f66801c95ab27e25d0c))
+
+## [1.0.1](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.0.0...v1.0.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **helper:** enforce pin labels and emit six-asset draft digests ([3e46dee](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/3e46dee6e3b2383cbc8e86a6ab0fd10e17626505))
+* **helper:** generate six-asset draft note digests ([746af73](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/746af739dbc2736595bff8c7d7f024e58d82b847))
+* **helper:** unify reviewed action pin and complete release documentation ([0224e27](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/0224e27b97c2fcb25b1fa57ec8cfd3faca9f15f0))
+* **helper:** unify reviewed action pin, document upgrades, complete draft note digests ([d5a2325](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/d5a2325e09631a58663decad1b32d4dc947af664))
+* **helper:** verify reviewed action pins and document upgrade/rollback ([568a335](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/568a335ab323a9fddc4c8c7b206e9615b97796c6))
+
+
+### Tests
+
+* **helper:** cover six-asset draft note digests ([729298a](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/729298ab50db1606b8876b50b261f06c18fe66f4))
+
 ## 1.0.0 (2026-12-20)
 
 
