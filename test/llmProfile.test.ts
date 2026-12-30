@@ -54,6 +54,13 @@ test("LLM profile accepts a valid non-architect token and rejects MCP/combined t
   assert.ok(verifyLlmAccessToken(combined.token, defaultJwks(), context()).errors.includes("SCOPE_INVALID"));
 });
 
+test("LLM profile accepts the RFC 7519 scalar gateway audience", () => {
+  const scalar = mintAgentgatewayLlmToken({ now: NOW, audience: "agentgateway" });
+  const ok = verifyLlmAccessToken(scalar.token, defaultJwks(), context());
+  assert.equal(ok.ok, true, ok.errors.join(","));
+  assert.deepEqual(ok.audience, ["agentgateway"]);
+});
+
 test("LLM profile rejects invalid claims with sanitized reasons", () => {
   const cases: Array<[string, Parameters<typeof mintAgentgatewayLlmToken>[0], string]> = [
     ["wrong issuer", { issuer: "https://keycloak.example.com/realms/other" }, "ISS_MISMATCH"],
@@ -66,6 +73,11 @@ test("LLM profile rejects invalid claims with sanitized reasons", () => {
     ["expired", { now: NOW - 500 }, "TOKEN_EXPIRED"],
     ["mcp audience", { audience: ["agentgateway", "docs-service"] }, "AUD_INVALID"],
     ["extra audience", { audience: ["agentgateway", "other"] }, "AUD_INVALID"],
+    ["duplicate audience", { audience: ["agentgateway", "agentgateway"] }, "AUD_INVALID"],
+    ["empty array audience", { audience: [] }, "AUD_INVALID"],
+    ["wrong scalar audience", { audience: "other" }, "AUD_INVALID"],
+    ["mcp scalar audience", { audience: "docs-service" }, "AUD_INVALID"],
+    ["empty scalar audience", { audience: "" }, "AUD_INVALID"],
     ["target scope only", { scope: "docs-service" }, "SCOPE_INVALID"],
     ["combined scope", { scope: "docs-service llm.infer" }, "SCOPE_INVALID"],
     ["missing executor role", { roles: ["other"] }, "EXECUTOR_ROLE_MISSING"],
