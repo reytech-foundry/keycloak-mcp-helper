@@ -118,6 +118,9 @@ The package also bundles an absolute-path OpenCode server plugin at
 `bridge.json` and mode `0600` private key as the MCP bridge, but mints a
 separate single-purpose token with `scope=llm.infer`. It never calls OpenCode's
 auth-storage API, persists no token or assertion, and performs no downloads.
+The returned `llm.infer` token is verified before use: it must carry only the
+gateway audience, encoded either as the RFC 7519 scalar string or as a
+one-element array, with no MCP service audience or namespace claims.
 
 The provider facade is OpenAI-compatible and named `agentgateway`; only the
 managed aliases are exposed:

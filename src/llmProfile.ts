@@ -203,7 +203,9 @@ export function validateLlmClaims(payload: Record<string, unknown>, ctx: LlmVali
   }
 
   const aud = payload.aud;
-  const audienceValid = Array.isArray(aud) && aud.length === 1 && aud[0] === ctx.identity.gatewayAudience;
+  const audienceValid =
+    (typeof aud === "string" && aud === ctx.identity.gatewayAudience) ||
+    (Array.isArray(aud) && aud.length === 1 && aud[0] === ctx.identity.gatewayAudience);
   if (!audienceValid) errors.push("AUD_INVALID");
 
   if (payload.scope !== LLM_SCOPE) errors.push("SCOPE_INVALID");
@@ -236,7 +238,7 @@ export function validateLlmClaims(payload: Record<string, unknown>, ctx: LlmVali
     ok: errors.length === 0,
     subject: typeof subject === "string" ? subject : undefined,
     jti: typeof jti === "string" ? jti : undefined,
-    audience: Array.isArray(aud) ? (aud as string[]) : undefined,
+    audience: typeof aud === "string" ? [aud] : Array.isArray(aud) ? (aud as string[]) : undefined,
     scope: typeof payload.scope === "string" ? payload.scope : undefined,
     roles: roleList,
     expiresAt: typeof exp === "number" ? exp : undefined,
