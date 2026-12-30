@@ -3,6 +3,14 @@
 All notable changes are documented here. The project follows semantic
 versioning.
 
+## [1.1.1](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.1.0...v1.1.1) (2026-12-27)
+
+
+### Miscellaneous Chores
+
+* **deps:** bump actions/checkout from 4.2.2 to 7.0.1 ([543c580](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/543c58016e4b3a766e0882e1ef1fa6a8fbbe38e8))
+* **deps:** bump actions/setup-node from 4.4.0 to 7.2.0 ([1ea6108](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/1ea61086f600c6d93f0d6a0e602ce004e5538350))
+
 ## [1.1.0](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.0.1...v1.1.0) (2026-12-26)
 
 
