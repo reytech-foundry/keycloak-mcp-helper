@@ -3,6 +3,14 @@
 All notable changes are documented here. The project follows semantic
 versioning.
 
+## [1.1.2](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.1.1...v1.1.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **llm:** accept RFC 7519 scalar gateway audience for llm.infer ([3fc46c2](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/3fc46c271a5dbd98d28f05c8dffa37b37c0c5009))
+* **llm:** accept RFC 7519 scalar gateway audience for llm.infer ([5fb6c38](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/5fb6c3864485cbf0ff43887a1f343c626d8163c8))
+
 ## [1.1.1](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.1.0...v1.1.1) (2026-12-27)
 
 
