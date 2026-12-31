@@ -12,7 +12,24 @@ Required host-independent checks:
   tarball allowlist inspection, and clean Node 24 consumer install and CLI
   invocation.
 - `Checks / Source and secret scans` — secret, private-key, vault/password, and
-  forbidden-path scan of tracked files.
+  forbidden-path scan of tracked files, plus the publication gate for proposed
+  changes.
+
+### Publication gate
+
+`scripts/publication-gate.mjs` runs as a step inside
+`Checks / Source and secret scans` for pull requests and branch pushes. It scans
+only the proposed new commits and the files they touch for generic secret
+patterns and operator-supplied tenant reference terms; existing history and
+already-merged content are never scanned, rewritten or touched. Operators supply
+the newline-separated literal denylist through the repository secret
+`PUBLICATION_DENYLIST` (blank lines and `#` comments are ignored). The value is
+never committed; the gate fails closed when the secret is missing or empty and on
+any proposed line, path, touched file or commit message that matches. Findings
+print only path/line and rule identifiers, never the matched value or denylist
+term. Issue identifiers such as `REYA-591` remain allowed in commit messages and
+comments. Pull requests use `.github/pull_request_template.md` for the
+public-repository hygiene checklist.
 
 The `Conventional PR title` and `Pinned actions and no-overwrite` policy checks
 run in `.github/workflows/policy.yml` for every pull request, including
