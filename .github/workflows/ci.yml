@@ -18,3 +18,5 @@ jobs:
   checks:
     name: Checks
     uses: ./.github/workflows/checks.yml
+    secrets:
+      PUBLICATION_DENYLIST: ${{ secrets.PUBLICATION_DENYLIST }}
