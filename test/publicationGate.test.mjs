@@ -200,3 +200,62 @@ test("publication gate scans proposed commit messages", () => {
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("publication gate redacts denylist terms in proposed paths", () => {
+  const repo = makeRepo();
+  try {
+    const base = commit(repo, "chore: base", { "README.md": "# Example\n" });
+    const tenant = inventedTenant();
+    const head = commit(repo, "docs: add nested notes", {
+      [`docs/${tenant}/notes.md`]: "clean placeholder\n",
+    });
+    const result = runGate(repo, base, head, tenant);
+    assert.equal(result.status, 1, output(result));
+    const text = output(result);
+    assert.match(text, /tenant-denylist/);
+    assert.match(text, /path-sha256:/);
+    assert.equal(text.includes(tenant), false);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("publication gate fails on a secret in a proposed path without echoing it", () => {
+  const repo = makeRepo();
+  try {
+    const base = commit(repo, "chore: base", { "README.md": "# Example\n" });
+    const token = fakeGithubToken();
+    const head = commit(repo, "docs: add file with unusual name", {
+      [`docs/${token}.txt`]: "clean placeholder\n",
+    });
+    const result = runGate(repo, base, head, inventedMarker());
+    assert.equal(result.status, 1, output(result));
+    const text = output(result);
+    assert.match(text, /github-token/);
+    assert.match(text, /path-sha256:/);
+    assert.equal(text.includes(token), false);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("publication gate ignores already-merged base content through merge commits", () => {
+  const repo = makeRepo();
+  try {
+    const root = commit(repo, "chore: base", { "README.md": "# Example\n" });
+    git(repo, ["checkout", "-q", "-b", "feature"]);
+    commit(repo, "docs: clean feature note", { "docs/notes.md": "clean placeholder\n" });
+    git(repo, ["checkout", "-q", "main"]);
+    const token = fakeGithubToken();
+    const base = commit(repo, "chore: legacy base content", { "legacy.txt": `${token}\n` });
+    git(repo, ["checkout", "-q", "feature"]);
+    git(repo, ["merge", "--no-ff", "-m", "Merge main into feature", "main"]);
+    const head = git(repo, ["rev-parse", "HEAD"]);
+    assert.notEqual(root, base);
+    const result = runGate(repo, base, head, inventedMarker());
+    assert.equal(result.status, 0, output(result));
+    assert.match(output(result), /publication_gate=pass/);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

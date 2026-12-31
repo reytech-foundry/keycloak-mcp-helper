@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -114,17 +115,30 @@ export function scanText(location, text, denyEntries) {
   return findings;
 }
 
+function pathHasDenylist(path, denyEntries) {
+  const folded = path.toLowerCase();
+  return denyEntries.some((entry) => folded.includes(entry));
+}
+
+function safeLocation(path, denyEntries) {
+  if (pathHasDenylist(path, denyEntries) || SECRET_RULES.some((rule) => rule.re.test(path))) {
+    const digest = createHash("sha256").update(path, "utf8").digest("hex").slice(0, 16);
+    return `path-sha256:${digest}`;
+  }
+  return path;
+}
+
 export function scanPath(path, denyEntries) {
   const findings = [];
-  for (const rule of PATH_RULES) {
-    if (rule.re.test(path)) findings.push({ location: path, rule: rule.id });
+  const location = safeLocation(path, denyEntries);
+  for (const rule of SECRET_RULES) {
+    if (rule.re.test(path)) findings.push({ location, rule: rule.id });
   }
-  const folded = path.toLowerCase();
-  for (const entry of denyEntries) {
-    if (folded.includes(entry)) {
-      findings.push({ location: path, rule: "tenant-denylist" });
-      break;
-    }
+  for (const rule of PATH_RULES) {
+    if (rule.re.test(path)) findings.push({ location, rule: rule.id });
+  }
+  if (pathHasDenylist(path, denyEntries)) {
+    findings.push({ location, rule: "tenant-denylist" });
   }
   return findings;
 }
@@ -201,6 +215,7 @@ export function parseNameStatus(text) {
 }
 
 function scanTouchedFile(root, headSha, path, denyEntries, findings) {
+  const location = safeLocation(path, denyEntries);
   findings.push(...scanPath(path, denyEntries));
   const listing = gitText(root, ["ls-tree", "-z", headSha, "--", path]);
   const entries = listing.split("\0").filter((entry) => entry.length > 0);
@@ -214,23 +229,23 @@ function scanTouchedFile(root, headSha, path, denyEntries, findings) {
   }
   const [mode, objType, objHash] = parts;
   if (mode === "120000") {
-    findings.push({ location: path, rule: "symlink" });
+    findings.push({ location, rule: "symlink" });
     return;
   }
   if (objType === "commit") {
-    findings.push({ location: path, rule: "submodule" });
+    findings.push({ location, rule: "submodule" });
     return;
   }
   if (objType !== "blob") {
-    findings.push({ location: path, rule: "unexpected-file-type" });
+    findings.push({ location, rule: "unexpected-file-type" });
     return;
   }
   const blob = gitBuffer(root, ["cat-file", "blob", objHash]);
   if (blob.length > MAX_FILE_BYTES) {
-    findings.push({ location: path, rule: "oversized-file" });
+    findings.push({ location, rule: "oversized-file" });
     return;
   }
-  findings.push(...scanText(path, blob.toString("utf8"), denyEntries));
+  findings.push(...scanText(location, blob.toString("utf8"), denyEntries));
 }
 
 export function runGate({ root, base, head, env = process.env }) {
@@ -241,7 +256,7 @@ export function runGate({ root, base, head, env = process.env }) {
   const mb = mergeBase(gitRoot, baseSha, headSha);
 
   const findings = [];
-  const commits = gitText(gitRoot, ["rev-list", "--reverse", `${mb}..${headSha}`])
+  const commits = gitText(gitRoot, ["rev-list", "--reverse", "--no-merges", `${mb}..${headSha}`])
     .split("\n")
     .filter((entry) => entry.length > 0);
   for (const sha of commits) {
@@ -262,7 +277,8 @@ export function runGate({ root, base, head, env = process.env }) {
     ]);
     for (const entry of parseAddedLines(diff)) {
       if (entry.path) {
-        findings.push(...scanLine(`${entry.path}:${entry.line}`, entry.text, denyEntries));
+        const location = safeLocation(entry.path, denyEntries);
+        findings.push(...scanLine(`${location}:${entry.line}`, entry.text, denyEntries));
       }
     }
   }
@@ -278,7 +294,8 @@ export function runGate({ root, base, head, env = process.env }) {
   ]);
   for (const entry of parseAddedLines(netDiff)) {
     if (entry.path) {
-      findings.push(...scanLine(`${entry.path}:${entry.line}`, entry.text, denyEntries));
+      const location = safeLocation(entry.path, denyEntries);
+      findings.push(...scanLine(`${location}:${entry.line}`, entry.text, denyEntries));
     }
   }
 

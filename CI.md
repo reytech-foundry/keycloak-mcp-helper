@@ -25,9 +25,13 @@ already-merged content are never scanned, rewritten or touched. Operators supply
 the newline-separated literal denylist through the repository secret
 `PUBLICATION_DENYLIST` (blank lines and `#` comments are ignored). The value is
 never committed; the gate fails closed when the secret is missing or empty and on
-any proposed line, path, touched file or commit message that matches. Findings
-print only path/line and rule identifiers, never the matched value or denylist
-term. Issue identifiers such as `REYA-591` remain allowed in commit messages and
+any proposed line, path, touched file or commit message that matches. Merge
+commits are excluded from the per-commit scan so already-merged base content is
+not evaluated; the net proposed diff and touched files are still checked.
+Findings print only rule identifiers and a non-sensitive location (path/line,
+commit, or a `path-sha256:` anchor when a path itself matches a secret pattern
+or denylist term), never the matched value or denylist term. Issue identifiers
+such as `REYA-591` remain allowed in commit messages and
 comments. Pull requests use `.github/pull_request_template.md` for the
 public-repository hygiene checklist.
 
