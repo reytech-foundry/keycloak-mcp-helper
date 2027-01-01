@@ -2,13 +2,21 @@
  * OpenCode provider fetch seam for Agentgateway LLM requests.
  *
  * The provider receives only this wrapper: it pins every request to the exact
- * configured Agentgateway origin and allowed paths before obtaining a token,
- * injects the current in-memory bearer, refuses redirects, uses the runtime's
- * standard CA trust (NODE_EXTRA_CA_CERTS), and converts transient upstream
- * failures into terminal, sanitized, non-retryable provider errors while
- * retaining the original status category in response headers for operators.
+ * configured Agentgateway origin and allowed paths, authorizes the requested
+ * model alias against the configured exact-alias map and the token's realm
+ * roles before any provider request, injects the current in-memory bearer,
+ * refuses redirects, uses the runtime's standard CA trust
+ * (NODE_EXTRA_CA_CERTS), and converts transient upstream failures into
+ * terminal, sanitized, non-retryable provider errors while retaining the
+ * original status category in response headers for operators.
  */
-import { LLM_SCOPE, type LlmProfileConfig } from "./llmProfile.ts";
+import {
+  authorizeLlmAlias,
+  getLlmAliasAuthorization,
+  LLM_SCOPE,
+  type LlmAliasAuthorization,
+  type LlmProfileConfig,
+} from "./llmProfile.ts";
 import { HelperError, SecretString } from "./secrets.ts";
 
 export const LLM_PLACEHOLDER_API_KEY = "agentgateway-nonsecret-placeholder";
@@ -35,6 +43,7 @@ export interface LlmProviderTokenSource {
   getToken(): Promise<{
     readonly token: SecretString;
     readonly scope: string;
+    readonly roles: readonly string[];
   }>;
 }
 
@@ -98,6 +107,57 @@ function assertAllowedUrl(input: RequestInfo | URL, llm: LlmProfileConfig): stri
     throw new LlmGatewayError("LLM_GATEWAY_URL_DENIED", ["path"]);
   }
   return url.href;
+}
+
+interface InspectedRequest {
+  readonly method: string;
+  readonly alias?: string;
+  readonly body: BodyInit | undefined;
+}
+
+async function bodyText(body: BodyInit): Promise<string> {
+  if (typeof body === "string") return body;
+  if (body instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(body));
+  if (ArrayBuffer.isView(body)) {
+    return new TextDecoder().decode(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+  }
+  if (typeof Blob !== "undefined" && body instanceof Blob) return body.text();
+  throw new LlmGatewayError("LLM_REQUEST_BODY_INVALID");
+}
+
+async function inspectRequest(input: RequestInfo | URL, init?: RequestInit): Promise<InspectedRequest> {
+  const isRequest = typeof Request !== "undefined" && input instanceof Request;
+  const method = init?.method ?? (isRequest ? input.method : "POST");
+  const upperMethod = method.toUpperCase();
+  if (upperMethod === "GET" || upperMethod === "HEAD") {
+    return { method, body: init?.body };
+  }
+  let text: string;
+  let body: BodyInit | undefined;
+  if (init?.body !== undefined) {
+    body = init.body;
+    text = await bodyText(init.body);
+  } else if (isRequest) {
+    if (input.body === null) throw new LlmGatewayError("LLM_REQUEST_BODY_INVALID");
+    text = await input.clone().text();
+    body = text;
+  } else {
+    throw new LlmGatewayError("LLM_REQUEST_BODY_INVALID");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new LlmGatewayError("LLM_REQUEST_BODY_INVALID");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new LlmGatewayError("LLM_REQUEST_BODY_INVALID");
+  }
+  const model = (parsed as Record<string, unknown>).model;
+  if (typeof model !== "string" || model.length === 0) {
+    throw new LlmGatewayError("LLM_MODEL_ALIAS_INVALID");
+  }
+  return { method, alias: model, body };
 }
 
 function abortError(): DOMException {
@@ -202,6 +262,15 @@ export function createLlmProviderFetch(config: LlmProviderFetchConfig): typeof f
 
   const providerFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = assertAllowedUrl(input, config.llm);
+    const request = await inspectRequest(input, init);
+
+    let aliasAuthorization: LlmAliasAuthorization | undefined;
+    if (request.alias !== undefined) {
+      aliasAuthorization = getLlmAliasAuthorization(config.llm, request.alias);
+      if (aliasAuthorization === undefined) {
+        throw new LlmGatewayError("LLM_MODEL_ALIAS_UNKNOWN", ["ALIAS_NOT_CONFIGURED"]);
+      }
+    }
 
     let token: Awaited<ReturnType<LlmProviderTokenSource["getToken"]>>;
     try {
@@ -211,6 +280,15 @@ export function createLlmProviderFetch(config: LlmProviderFetchConfig): typeof f
       throw new LlmGatewayError("LLM_IDENTITY_UNAVAILABLE");
     }
     if (token.scope !== LLM_SCOPE) throw new LlmGatewayError("LLM_TOKEN_SCOPE_INVALID");
+    if (!Array.isArray(token.roles) || !token.roles.every((role) => typeof role === "string")) {
+      throw new LlmGatewayError("LLM_TOKEN_ROLES_INVALID");
+    }
+    if (request.alias !== undefined && aliasAuthorization !== undefined) {
+      const authorization = authorizeLlmAlias(config.llm, request.alias, token.roles);
+      if (!authorization.ok) {
+        throw new LlmGatewayError("LLM_MODEL_ALIAS_DENIED", authorization.errors);
+      }
+    }
 
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     headers.delete("authorization");
@@ -231,12 +309,12 @@ export function createLlmProviderFetch(config: LlmProviderFetchConfig): typeof f
     let response: Response;
     try {
       const requestInit: RequestInit = {
-        method: init?.method ?? (input instanceof Request ? input.method : "POST"),
+        method: request.method,
         headers,
         redirect: "manual",
         signal: controller.signal,
       };
-      if (init?.body !== undefined) requestInit.body = init.body;
+      if (request.body !== undefined) requestInit.body = request.body;
       response = await baseFetch(url, requestInit);
     } catch (error) {
       clearTimeout(headerTimer);

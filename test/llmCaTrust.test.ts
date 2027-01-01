@@ -88,7 +88,7 @@ const origin = process.env.TEST_ORIGIN;
 const llm = parseLlmProfileConfig(undefined, { gatewayUrl: origin + "/mcp", executorRole: "executor" });
 const fetchFn = createLlmProviderFetch({
   llm,
-  tokens: { async getToken() { return { token: new SecretString("synthetic-ca-token-0001"), scope: "llm.infer" }; } },
+  tokens: { async getToken() { return { token: new SecretString("synthetic-ca-token-0001"), scope: "llm.infer", roles: ["executor"] }; } },
   timeoutMs: 3000,
 });
 try {

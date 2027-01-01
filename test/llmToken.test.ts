@@ -21,10 +21,17 @@ import {
 
 const NOW = 1_800_000_000;
 const GATEWAY_URL = "https://gateway.example.com/mcp";
-const LLM = parseLlmProfileConfig(undefined, {
-  gatewayUrl: GATEWAY_URL,
-  executorRole: TEST_IDENTITY.executorRole,
-});
+const LLM = parseLlmProfileConfig(
+  {
+    aliases: {
+      "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: ["restricted-role"] },
+    },
+  },
+  {
+    gatewayUrl: GATEWAY_URL,
+    executorRole: TEST_IDENTITY.executorRole,
+  },
+);
 
 function makeClient(options: {
   mint?: (call: { index: number; params: URLSearchParams }) => { token?: string; status?: number; json?: unknown };

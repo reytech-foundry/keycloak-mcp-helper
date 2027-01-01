@@ -50,7 +50,11 @@ function writePluginFixture() {
       gatewayUrl: "https://gateway.example.com/mcp",
       target: "docs",
       identity: exampleIdentity,
-      llm: { expectedArchitect: false },
+      llm: {
+        aliases: {
+          "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: ["restricted-role"] },
+        },
+      },
     }),
   );
   return { dir, configPath };

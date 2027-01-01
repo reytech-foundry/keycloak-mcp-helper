@@ -2,8 +2,10 @@
  * Single-purpose LLM access-token profile (section 3A of the approved plan).
  *
  * Separate from Profile-A: an LLM token carries only `scope=llm.infer`, the
- * gateway audience alone, the agent's executor role, and any configured role
- * constraints. MCP namespace, target, and tool-permission claims are rejected.
+ * gateway audience alone, and the agent's executor role. Per-model-alias
+ * authorization is a generic exact-alias map whose role constraints are
+ * evaluated against the token's realm roles before any provider request. MCP
+ * namespace, target, and tool-permission claims are rejected.
  */
 import type { IdentityConfig } from "./config.ts";
 import { verifyJwt, type Jwks } from "./jwt.ts";
@@ -24,14 +26,17 @@ export const DEFAULT_ALLOWED_GATEWAY_PATHS: readonly string[] = Object.freeze([
   "/v1/chat/completions",
 ]);
 
+export interface LlmAliasAuthorization {
+  readonly requiredRoles: readonly string[];
+  readonly forbiddenRoles: readonly string[];
+}
+
 export interface LlmProfileConfig {
   readonly scope: typeof LLM_SCOPE;
   readonly gatewayOrigin: string;
   readonly allowedPaths: readonly string[];
-  readonly expectedArchitect: boolean;
   readonly expectedSubject?: string;
-  readonly requiredRoles: readonly string[];
-  readonly forbiddenRoles: readonly string[];
+  readonly aliases: Readonly<Record<string, LlmAliasAuthorization>>;
 }
 
 function llmConfigError(reason: string): never {
@@ -40,6 +45,7 @@ function llmConfigError(reason: string): never {
 
 const PATH_PATTERN = /^\/(?:[A-Za-z0-9._~-]+\/)*[A-Za-z0-9._~-]+$/;
 const ROLE_PATTERN = /^[A-Za-z0-9._:-]+$/;
+const ALIAS_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function nonEmptyRoleList(value: unknown, field: string): readonly string[] {
   if (value === undefined) return Object.freeze([]);
@@ -66,10 +72,8 @@ export function parseLlmProfileConfig(raw: unknown, opts: ParseLlmProfileOptions
     "scope",
     "gatewayOrigin",
     "allowedPaths",
-    "expectedArchitect",
     "expectedSubject",
-    "requiredRoles",
-    "forbiddenRoles",
+    "aliases",
   ]);
   for (const key of Object.keys(record)) {
     if (!known.has(key)) llmConfigError("llm_unknown_field");
@@ -115,12 +119,6 @@ function buildLlmConfig(record: Record<string, unknown>, opts: ParseLlmProfileOp
     allowedPaths = Object.freeze([...(record.allowedPaths as string[])]);
   }
 
-  let expectedArchitect = false;
-  if (record.expectedArchitect !== undefined) {
-    if (typeof record.expectedArchitect !== "boolean") llmConfigError("llm_expected_architect_invalid");
-    expectedArchitect = record.expectedArchitect;
-  }
-
   let expectedSubject: string | undefined;
   if (record.expectedSubject !== undefined) {
     if (typeof record.expectedSubject !== "string" || record.expectedSubject.length === 0) {
@@ -129,24 +127,82 @@ function buildLlmConfig(record: Record<string, unknown>, opts: ParseLlmProfileOp
     expectedSubject = record.expectedSubject;
   }
 
-  const required = new Set(nonEmptyRoleList(record.requiredRoles, "required_roles"));
-  const forbidden = new Set(nonEmptyRoleList(record.forbiddenRoles, "forbidden_roles"));
-  if (expectedArchitect) required.add("architect");
-  else forbidden.add("architect");
-  if (forbidden.has(opts.executorRole)) llmConfigError("llm_forbids_executor_role");
-  for (const role of required) {
-    if (forbidden.has(role)) llmConfigError("llm_role_conflict");
-  }
+  const aliases = parseAliasAuthorizations(record.aliases, opts.executorRole);
 
   return Object.freeze({
     scope: LLM_SCOPE,
     gatewayOrigin,
     allowedPaths,
-    expectedArchitect,
     ...(expectedSubject === undefined ? {} : { expectedSubject }),
-    requiredRoles: Object.freeze([...required]),
-    forbiddenRoles: Object.freeze([...forbidden]),
+    aliases,
   });
+}
+
+function parseAliasAuthorizations(raw: unknown, executorRole: string): Readonly<Record<string, LlmAliasAuthorization>> {
+  const aliases: Record<string, LlmAliasAuthorization> = Object.create(null);
+  if (raw === undefined) return Object.freeze(aliases);
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) llmConfigError("llm_aliases_invalid");
+  for (const [alias, rawAuthorization] of Object.entries(raw as Record<string, unknown>)) {
+    if (!ALIAS_PATTERN.test(alias)) llmConfigError("llm_alias_name_invalid");
+    if (
+      rawAuthorization === null ||
+      typeof rawAuthorization !== "object" ||
+      Array.isArray(rawAuthorization)
+    ) {
+      llmConfigError("llm_alias_authorization_invalid");
+    }
+    const authorizationRecord = rawAuthorization as Record<string, unknown>;
+    for (const key of Object.keys(authorizationRecord)) {
+      if (key !== "requiredRoles" && key !== "forbiddenRoles") {
+        llmConfigError("llm_alias_authorization_unknown_field");
+      }
+    }
+    const required = new Set(nonEmptyRoleList(authorizationRecord.requiredRoles, "required_roles"));
+    const forbidden = new Set(nonEmptyRoleList(authorizationRecord.forbiddenRoles, "forbidden_roles"));
+    if (forbidden.has(executorRole)) llmConfigError("llm_forbids_executor_role");
+    for (const role of required) {
+      if (forbidden.has(role)) llmConfigError("llm_role_conflict");
+    }
+    aliases[alias] = Object.freeze({
+      requiredRoles: Object.freeze([...required]),
+      forbiddenRoles: Object.freeze([...forbidden]),
+    });
+  }
+  return Object.freeze(aliases);
+}
+
+export function getLlmAliasAuthorization(
+  llm: LlmProfileConfig,
+  alias: string,
+): LlmAliasAuthorization | undefined {
+  if (typeof alias !== "string" || !ALIAS_PATTERN.test(alias)) return undefined;
+  return Object.hasOwn(llm.aliases, alias) ? llm.aliases[alias] : undefined;
+}
+
+export interface LlmAliasAuthorizationResult {
+  readonly ok: boolean;
+  readonly alias?: string;
+  readonly errors: string[];
+}
+
+export function authorizeLlmAlias(
+  llm: LlmProfileConfig,
+  alias: string,
+  roles: readonly string[],
+): LlmAliasAuthorizationResult {
+  const authorization = getLlmAliasAuthorization(llm, alias);
+  if (authorization === undefined) {
+    return { ok: false, errors: ["ALIAS_NOT_CONFIGURED"] };
+  }
+  const roleList = Array.isArray(roles) ? roles : [];
+  const errors = new Set<string>();
+  for (const required of authorization.requiredRoles) {
+    if (!roleList.includes(required)) errors.add("ROLE_MISSING");
+  }
+  for (const forbidden of authorization.forbiddenRoles) {
+    if (roleList.includes(forbidden)) errors.add("ROLE_UNEXPECTED");
+  }
+  return { ok: errors.size === 0, alias, errors: [...errors] };
 }
 
 export interface LlmValidationContext {
@@ -223,16 +279,6 @@ export function validateLlmClaims(payload: Record<string, unknown>, ctx: LlmVali
   const rolesValid = Array.isArray(roles) && roles.every((r) => typeof r === "string");
   const roleList = rolesValid ? (roles as string[]) : [];
   if (!rolesValid || !roleList.includes(ctx.identity.executorRole)) errors.push("EXECUTOR_ROLE_MISSING");
-  for (const required of ctx.llm.requiredRoles) {
-    if (!roleList.includes(required)) {
-      errors.push(required === "architect" ? "ARCHITECT_ROLE_MISSING" : "ROLE_MISSING");
-    }
-  }
-  for (const forbidden of ctx.llm.forbiddenRoles) {
-    if (roleList.includes(forbidden)) {
-      errors.push(forbidden === "architect" ? "ARCHITECT_ROLE_UNEXPECTED" : "ROLE_UNEXPECTED");
-    }
-  }
 
   return {
     ok: errors.length === 0,
