@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  authorizeLlmAlias,
   DEFAULT_ALLOWED_GATEWAY_PATHS,
+  getLlmAliasAuthorization,
   parseLlmProfileConfig,
   validateLlmClaims,
   verifyLlmAccessToken,
@@ -20,10 +22,17 @@ import {
 
 const NOW = 1_800_000_000;
 const GATEWAY_URL = "https://gateway.example.com/mcp";
-const DEFAULT_LLM = parseLlmProfileConfig(undefined, { gatewayUrl: GATEWAY_URL, executorRole: TEST_IDENTITY.executorRole });
-const ARCHITECT_LLM = parseLlmProfileConfig(
-  { expectedArchitect: true },
-  { gatewayUrl: GATEWAY_URL, executorRole: TEST_IDENTITY.executorRole },
+const OPTS = { gatewayUrl: GATEWAY_URL, executorRole: TEST_IDENTITY.executorRole };
+const DEFAULT_LLM = parseLlmProfileConfig(undefined, OPTS);
+const MULTI_LLM = parseLlmProfileConfig(
+  {
+    aliases: {
+      "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: ["restricted-role"] },
+      "beta-alias": { requiredRoles: ["reviewer-role"], forbiddenRoles: ["restricted-role"] },
+      "gamma-alias": { requiredRoles: [], forbiddenRoles: [] },
+    },
+  },
+  OPTS,
 );
 
 function context(llm = DEFAULT_LLM, overrides: Record<string, unknown> = {}) {
@@ -37,18 +46,13 @@ function context(llm = DEFAULT_LLM, overrides: Record<string, unknown> = {}) {
   };
 }
 
-test("LLM profile accepts a valid non-architect token and rejects MCP/combined tokens", () => {
+test("LLM profile accepts a valid token and rejects MCP/combined tokens", () => {
   const valid = mintAgentgatewayLlmToken({ now: NOW });
   const ok = verifyLlmAccessToken(valid.token, defaultJwks(), context());
   assert.equal(ok.ok, true, ok.errors.join(","));
   assert.equal(ok.scope, "llm.infer");
   assert.deepEqual(ok.audience, ["agentgateway"]);
   assert.equal(ok.subject, "service-account-alpha7");
-
-  const architect = mintAgentgatewayLlmToken({ now: NOW, roles: ["executor", "architect"] });
-  const architectOk = verifyLlmAccessToken(architect.token, defaultJwks(), context(ARCHITECT_LLM));
-  assert.equal(architectOk.ok, true, architectOk.errors.join(","));
-  assert.equal(architectOk.roles?.includes("architect"), true);
 
   const combined = mintAgentgatewayLlmToken({ now: NOW, scope: "llm.infer target:docs" });
   assert.ok(verifyLlmAccessToken(combined.token, defaultJwks(), context()).errors.includes("SCOPE_INVALID"));
@@ -81,7 +85,6 @@ test("LLM profile rejects invalid claims with sanitized reasons", () => {
     ["target scope only", { scope: "docs-service" }, "SCOPE_INVALID"],
     ["combined scope", { scope: "docs-service llm.infer" }, "SCOPE_INVALID"],
     ["missing executor role", { roles: ["other"] }, "EXECUTOR_ROLE_MISSING"],
-    ["unexpected architect role", { roles: ["executor", "architect"] }, "ARCHITECT_ROLE_UNEXPECTED"],
     ["namespace present", { extraClaims: { example: { agent_id: AGENT_ID, targets: ["docs"] } } }, "MCP_CLAIM_PRESENT"],
     ["forbidden claim", { extraClaims: { ctx: { environment: "prod" } } }, "FORBIDDEN_CLAIM"],
     ["invalid nbf", { extraClaims: { nbf: "now" } }, "NBF_INVALID"],
@@ -94,32 +97,87 @@ test("LLM profile rejects invalid claims with sanitized reasons", () => {
   }
 });
 
-test("LLM profile enforces configured subject and role requirements", () => {
+test("LLM profile validates token claims and reports roles independently of per-alias authorization", () => {
   const llm = parseLlmProfileConfig(
     {
       expectedSubject: "service-account-alpha7",
-      requiredRoles: ["specialist"],
-      forbiddenRoles: ["reviewer"],
+      aliases: {
+        "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: ["restricted-role"] },
+      },
     },
-    { gatewayUrl: GATEWAY_URL, executorRole: TEST_IDENTITY.executorRole },
+    OPTS,
   );
-  const missingRole = mintAgentgatewayLlmToken({ now: NOW });
-  assert.ok(validateLlmClaims(missingRole.claims, context(llm)).errors.includes("ROLE_MISSING"));
-  const forbiddenRole = mintAgentgatewayLlmToken({ now: NOW, roles: ["executor", "specialist", "reviewer"] });
-  assert.ok(validateLlmClaims(forbiddenRole.claims, context(llm)).errors.includes("ROLE_UNEXPECTED"));
+  const missingAliasRole = mintAgentgatewayLlmToken({ now: NOW });
+  const missingAliasRoleResult = validateLlmClaims(missingAliasRole.claims, context(llm));
+  assert.equal(missingAliasRoleResult.ok, true, missingAliasRoleResult.errors.join(","));
+  assert.deepEqual(missingAliasRoleResult.roles, ["executor"]);
+  assert.equal(
+    authorizeLlmAlias(llm, "alpha-alias", missingAliasRoleResult.roles ?? []).errors.includes("ROLE_MISSING"),
+    true,
+  );
+
   const wrongSubject = mintAgentgatewayLlmToken({
     now: NOW,
     subject: "other-subject",
-    roles: ["executor", "specialist"],
+    roles: ["executor", "specialist-role"],
   });
   assert.ok(validateLlmClaims(wrongSubject.claims, context(llm)).errors.includes("SUB_MISMATCH"));
-  const ok = mintAgentgatewayLlmToken({ now: NOW, roles: ["executor", "specialist"] });
-  assert.equal(validateLlmClaims(ok.claims, context(llm)).ok, true);
 
-  const architectMissing = mintAgentgatewayLlmToken({ now: NOW });
-  assert.ok(
-    validateLlmClaims(architectMissing.claims, context(ARCHITECT_LLM)).errors.includes("ARCHITECT_ROLE_MISSING"),
+  const ok = mintAgentgatewayLlmToken({ now: NOW, roles: ["executor", "specialist-role"] });
+  const okResult = validateLlmClaims(ok.claims, context(llm));
+  assert.equal(okResult.ok, true, okResult.errors.join(","));
+  const authorized = authorizeLlmAlias(llm, "alpha-alias", okResult.roles ?? []);
+  assert.equal(authorized.ok, true, authorized.errors.join(","));
+});
+
+test("LLM profile authorizes multiple exact aliases and enforces per-alias required and forbidden roles", () => {
+  const bothRoles = ["executor", "specialist-role", "reviewer-role"];
+  assert.equal(authorizeLlmAlias(MULTI_LLM, "alpha-alias", bothRoles).ok, true);
+  assert.equal(authorizeLlmAlias(MULTI_LLM, "beta-alias", bothRoles).ok, true);
+  assert.equal(authorizeLlmAlias(MULTI_LLM, "gamma-alias", ["executor"]).ok, true);
+
+  const alphaOnly = authorizeLlmAlias(MULTI_LLM, "alpha-alias", ["executor", "specialist-role"]);
+  assert.equal(alphaOnly.ok, true, alphaOnly.errors.join(","));
+  const deniedBeta = authorizeLlmAlias(MULTI_LLM, "beta-alias", ["executor", "specialist-role"]);
+  assert.equal(deniedBeta.ok, false);
+  assert.ok(deniedBeta.errors.includes("ROLE_MISSING"));
+
+  const forbidden = authorizeLlmAlias(MULTI_LLM, "alpha-alias", bothRoles.concat("restricted-role"));
+  assert.equal(forbidden.ok, false);
+  assert.ok(forbidden.errors.includes("ROLE_UNEXPECTED"));
+
+  const unknown = authorizeLlmAlias(MULTI_LLM, "unconfigured-alias", bothRoles);
+  assert.equal(unknown.ok, false);
+  assert.ok(unknown.errors.includes("ALIAS_NOT_CONFIGURED"));
+  assert.equal(getLlmAliasAuthorization(MULTI_LLM, "unconfigured-alias"), undefined);
+  assert.equal(getLlmAliasAuthorization(MULTI_LLM, "ALPHA-ALIAS"), undefined);
+});
+
+test("LLM profile supports config-only addition of a new exact alias", () => {
+  const before = parseLlmProfileConfig(
+    {
+      aliases: {
+        "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: [] },
+      },
+    },
+    OPTS,
   );
+  assert.equal(authorizeLlmAlias(before, "new-alias", ["executor", "reviewer-role"]).ok, false);
+
+  const after = parseLlmProfileConfig(
+    {
+      aliases: {
+        "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: [] },
+        "new-alias": { requiredRoles: ["reviewer-role"], forbiddenRoles: ["restricted-role"] },
+      },
+    },
+    OPTS,
+  );
+  const allowed = authorizeLlmAlias(after, "new-alias", ["executor", "reviewer-role"]);
+  assert.equal(allowed.ok, true, allowed.errors.join(","));
+  const denied = authorizeLlmAlias(after, "new-alias", ["executor", "reviewer-role", "restricted-role"]);
+  assert.equal(denied.ok, false);
+  assert.ok(denied.errors.includes("ROLE_UNEXPECTED"));
 });
 
 test("LLM profile rejects signature, key, kid, and algorithm failures", () => {
@@ -143,63 +201,68 @@ test("LLM profile rejects signature, key, kid, and algorithm failures", () => {
   assert.ok(verifyLlmAccessToken(noKid, defaultJwks(), context()).errors.includes("KID_MISSING"));
 });
 
-test("LLM profile configuration fails closed on invalid allowlists, origin, and roles", () => {
-  const opts = { gatewayUrl: GATEWAY_URL, executorRole: TEST_IDENTITY.executorRole };
+test("LLM profile configuration fails closed on invalid allowlists, origin, aliases, and roles", () => {
+  const opts = OPTS;
   assert.throws(() => parseLlmProfileConfig({ scope: "other" }, opts), /llm_scope_invalid/);
   assert.throws(() => parseLlmProfileConfig({ extra: true }, opts), /llm_unknown_field/);
+  assert.throws(() => parseLlmProfileConfig({ expectedArchitect: "yes" }, opts), /llm_unknown_field/);
+  assert.throws(() => parseLlmProfileConfig({ requiredRoles: ["specialist-role"] }, opts), /llm_unknown_field/);
+  assert.throws(() => parseLlmProfileConfig({ forbiddenRoles: ["restricted-role"] }, opts), /llm_unknown_field/);
   assert.throws(() => parseLlmProfileConfig({ gatewayOrigin: "https://other.example.com" }, opts), /llm_gateway_origin_mismatch/);
   assert.throws(() => parseLlmProfileConfig({ allowedPaths: ["/v1/*"] }, opts), /llm_allowed_paths_invalid/);
   assert.throws(() => parseLlmProfileConfig({ allowedPaths: [] }, opts), /llm_allowed_paths_invalid/);
   assert.throws(() => parseLlmProfileConfig({ allowedPaths: ["/v1/models", "/v1/models"] }, opts), /llm_allowed_paths_duplicate/);
-  assert.throws(() => parseLlmProfileConfig({ expectedArchitect: "yes" }, opts), /llm_expected_architect_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ expectedSubject: "" }, opts), /llm_expected_subject_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: null }, opts), /llm_aliases_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: [] }, opts), /llm_aliases_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: { "*": { requiredRoles: [] } } }, opts), /llm_alias_name_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: { "alpha/*": { requiredRoles: [] } } }, opts), /llm_alias_name_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: { "": { requiredRoles: [] } } }, opts), /llm_alias_name_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: { "alpha alias": { requiredRoles: [] } } }, opts), /llm_alias_name_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: { "alpha-alias": null } }, opts), /llm_alias_authorization_invalid/);
+  assert.throws(() => parseLlmProfileConfig({ aliases: { "alpha-alias": [] } }, opts), /llm_alias_authorization_invalid/);
   assert.throws(
-    () => parseLlmProfileConfig({ requiredRoles: ["architect"], expectedArchitect: false }, opts),
+    () => parseLlmProfileConfig({ aliases: { "alpha-alias": { unexpected: [] } } }, opts),
+    /llm_alias_authorization_unknown_field/,
+  );
+  assert.throws(
+    () => parseLlmProfileConfig({ aliases: { "alpha-alias": { requiredRoles: "specialist-role" } } }, opts),
+    /llm_required_roles_invalid/,
+  );
+  assert.throws(
+    () => parseLlmProfileConfig({ aliases: { "alpha-alias": { forbiddenRoles: ["bad role"] } } }, opts),
+    /llm_forbidden_roles_invalid/,
+  );
+  assert.throws(
+    () => parseLlmProfileConfig({ aliases: { "alpha-alias": { forbiddenRoles: ["executor"] } } }, opts),
+    /llm_forbids_executor_role/,
+  );
+  assert.throws(
+    () =>
+      parseLlmProfileConfig(
+        { aliases: { "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: ["specialist-role"] } } },
+        opts,
+      ),
     /llm_role_conflict/,
   );
-  assert.throws(() => parseLlmProfileConfig({ forbiddenRoles: ["executor"] }, opts), /llm_forbids_executor_role/);
   const parsed = parseLlmProfileConfig(
-    { allowedPaths: ["/v1/models", "/v1/chat/completions", "/v1/embeddings"] },
+    {
+      allowedPaths: ["/v1/models", "/v1/chat/completions", "/v1/embeddings"],
+      aliases: {
+        "alpha-alias": { requiredRoles: ["specialist-role"], forbiddenRoles: ["restricted-role"] },
+      },
+    },
     opts,
   );
   assert.deepEqual(parsed.allowedPaths, ["/v1/models", "/v1/chat/completions", "/v1/embeddings"]);
   assert.equal(parsed.gatewayOrigin, "https://gateway.example.com");
-});
-
-test("LLM profile supports a new specialized reviewer role while denying unregistered roles and paths", () => {
-  const reviewerLlm = parseLlmProfileConfig(
-    {
-      requiredRoles: ["reviewer"],
-      forbiddenRoles: ["unregistered-role"],
-    },
-    { gatewayUrl: GATEWAY_URL, executorRole: TEST_IDENTITY.executorRole },
-  );
-  const missing = mintAgentgatewayLlmToken({ now: NOW });
-  const missingResult = validateLlmClaims(missing.claims, context(reviewerLlm));
-  assert.equal(missingResult.ok, false);
-  assert.ok(missingResult.errors.includes("ROLE_MISSING"));
-
-  const unregistered = mintAgentgatewayLlmToken({
-    now: NOW,
-    roles: ["executor", "reviewer", "unregistered-role"],
-  });
-  const unregisteredResult = validateLlmClaims(unregistered.claims, context(reviewerLlm));
-  assert.equal(unregisteredResult.ok, false);
-  assert.ok(unregisteredResult.errors.includes("ROLE_UNEXPECTED"));
-
-  const reviewer = mintAgentgatewayLlmToken({
-    now: NOW,
-    roles: ["executor", "reviewer"],
-  });
-  const reviewerResult = validateLlmClaims(reviewer.claims, context(reviewerLlm));
-  assert.equal(reviewerResult.ok, true, reviewerResult.errors.join(","));
-  assert.equal(reviewerResult.roles?.includes("reviewer"), true);
+  assert.deepEqual(parsed.aliases["alpha-alias"].requiredRoles, ["specialist-role"]);
+  assert.deepEqual(parsed.aliases["alpha-alias"].forbiddenRoles, ["restricted-role"]);
 });
 
 test("LLM profile default path allowlist matches the rendered exact gateway paths", () => {
   assert.deepEqual(DEFAULT_ALLOWED_GATEWAY_PATHS, ["/v1/models", "/v1/chat/completions"]);
-  const parsed = parseLlmProfileConfig(undefined, {
-    gatewayUrl: GATEWAY_URL,
-    executorRole: TEST_IDENTITY.executorRole,
-  });
+  const parsed = parseLlmProfileConfig(undefined, OPTS);
   assert.deepEqual(parsed.allowedPaths, ["/v1/models", "/v1/chat/completions"]);
+  assert.deepEqual(Object.keys(parsed.aliases), []);
 });

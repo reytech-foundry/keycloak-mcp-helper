@@ -103,7 +103,7 @@ Every field is required unless marked optional.
 | `identity` | Operator-supplied identity profile (no built-in default) |
 | `requestTimeoutSeconds` | Optional request timeout, 1..60 (default 15) |
 | `readOnlyTools` | Optional exact tool names treated as replay-safe reads |
-| `llm` | Optional LLM plugin profile settings (origin/path allowlist, roles, subject) |
+| `llm` | Optional LLM plugin profile settings (origin/path allowlist, exact-alias authorization map, subject) |
 
 Audience and scope are never taken from a caller: they are derived from the
 selected fixed `target` and the supplied identity profile. A conflicting
@@ -113,13 +113,15 @@ selected fixed `target` and the supplied identity profile. A conflicting
 
 The bundled `dist/plugin/opencode-agentgateway-auth.js` server plugin mints the
 separate single-purpose `llm.infer` token with the same `private_key_jwt`
-configuration, injects it only for the exact gateway origin and allowed `/v1`
+configuration, authorizes each requested model alias against the configured
+exact-alias role map and the token's realm roles before any upstream provider
+request, injects the bearer only for the exact gateway origin and allowed `/v1`
 paths, refuses redirects, renews in memory after 60 seconds, and normalizes
 transient failures so neither OpenCode retry layer can replay a chat request.
 `test/opencodePath.test.ts` exercises the actual pinned OpenCode 1.18.34 path
 with loopback fake endpoints; see `docs/opencode-integration.md` for the
-OpenCode provider/plugin configuration, generic role/path extension notes, and
-placeholder auth entry requirements.
+OpenCode provider/plugin configuration, per-alias role and path extension notes,
+and placeholder auth entry requirements.
 
 ### Proxy environment
 

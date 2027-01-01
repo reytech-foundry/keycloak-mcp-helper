@@ -159,13 +159,22 @@ custom fetch that injects the short-lived Keycloak bearer per request. No
 real provider credential or Keycloak token is stored in OpenCode auth storage.
 
 The plugin config accepts the existing bridge fields plus an optional `llm`
-block:
+block. Authorization is a generic exact-alias map; adding an alias or role is a
+configuration-only change:
 
 ```json
 {
   "llm": {
-    "requiredRoles": ["reviewer"],
-    "forbiddenRoles": ["architect"],
+    "aliases": {
+      "alpha-alias": {
+        "requiredRoles": ["specialist-role"],
+        "forbiddenRoles": ["restricted-role"]
+      },
+      "beta-alias": {
+        "requiredRoles": ["reviewer-role"],
+        "forbiddenRoles": ["restricted-role"]
+      }
+    },
     "expectedSubject": "service-account-alpha7"
   }
 }
@@ -175,18 +184,27 @@ block:
   defaults to exactly `/v1/models` and `/v1/chat/completions`; requests to any
   other origin, path, query, fragment, credentials, or redirect are refused
   before a bearer is disclosed.
-- `requiredRoles` and `forbiddenRoles` accept arbitrary exact Keycloak realm
-  role names. A new specialized model role (for example `reviewer` in a
-  fake-only fixture) is granted by listing it in `requiredRoles` (for example
-  `["reviewer"]`) and listing any incompatible roles in `forbiddenRoles`; no
-  helper code change is needed for another role name. Missing required roles
-  fail with `ROLE_MISSING` and unexpected forbidden roles with
-  `ROLE_UNEXPECTED`. `expectedArchitect` remains a backwards-compatible
-  shorthand: `true` adds `architect` to `requiredRoles` and `false` adds
-  `architect` to `forbiddenRoles` (keeping the `ARCHITECT_ROLE_*` codes).
-  `expectedSubject` binds the token `sub` when supplied. When provisioning
-  renders a new specialized alias, emit its exact role through
-  `requiredRoles` instead of adding another alias-specific flag.
+- `aliases` maps exact model aliases to `requiredRoles` and `forbiddenRoles`
+  lists of arbitrary exact Keycloak realm role names. Alias keys must be exact
+  identifiers (no wildcards, prefixes, whitespace, or case folding), and each
+  alias entry accepts only `requiredRoles` and `forbiddenRoles`; unknown fields
+  or invalid role lists fail configuration validation. The previous
+  single-alias top-level `expectedArchitect`, `requiredRoles`, and
+  `forbiddenRoles` fields are removed and are rejected as unknown fields.
+- Before any upstream provider request, the provider fetch parses the JSON
+  request body `model` value and requires it to be a configured exact alias.
+  An unknown or unconfigured alias fails with `LLM_MODEL_ALIAS_UNKNOWN` before
+  token acquisition; missing, malformed, or non-string model requests fail with
+  `LLM_REQUEST_BODY_INVALID` or `LLM_MODEL_ALIAS_INVALID`. After token
+  acquisition, the token's realm roles are checked against that alias's
+  `requiredRoles` and `forbiddenRoles`: a missing required role fails with
+  `LLM_MODEL_ALIAS_DENIED` and reason `ROLE_MISSING`, and a present forbidden
+  role fails with reason `ROLE_UNEXPECTED`, both before the upstream request.
+  Model discovery (`GET /v1/models`) carries no model alias and is passed
+  through only after token validation; it makes no upstream provider call.
+- `expectedSubject` binds the token `sub` when supplied. No alias or role name
+  is hardcoded in the helper; a new alias or role is authorized by editing the
+  `llm.aliases` map only.
 - `allowedPaths` defaults to the exact canonical gateway path allowlist
   rendered by provisioning (`roles/podman_environment/templates/
   bridge.json.j2`). Adding an approved exact path requires changing every

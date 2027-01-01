@@ -251,6 +251,12 @@ test("actual pinned OpenCode 1.18.34 path never replays failures or falls back",
       target: "docs",
       requestTimeoutSeconds: 2,
       identity: JSON.parse(readFileSync(EXAMPLE_IDENTITY_PATH, "utf8")),
+      llm: {
+        aliases: {
+          default: { requiredRoles: [], forbiddenRoles: [] },
+          architect: { requiredRoles: [], forbiddenRoles: [] },
+        },
+      },
     }),
   );
 
