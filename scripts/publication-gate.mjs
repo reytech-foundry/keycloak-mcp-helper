@@ -4,8 +4,14 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const DENYLIST_ENV = "PUBLICATION_DENYLIST";
 export const MAX_FILE_BYTES = 2_000_000;
+export const PUBLIC_REPOSITORIES = new Set([
+  "paperclip-provisioning",
+  "keycloak-mcp-helper",
+  "paperclip-podman-adapter",
+]);
+const PLACEHOLDER_EMAIL_DOMAINS = ["example.com", "example.org", "example.net"];
+const PLACEHOLDER_EMAIL_SUFFIXES = [".example", ".test", ".invalid", ".localhost"];
 
 export const SECRET_RULES = [
   { id: "private-key-block", re: /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/ },
@@ -28,37 +34,83 @@ export const PATH_RULES = [
   { id: "env-file", re: /(^|\/)\.env(\.|$)/i },
   { id: "key-container", re: /\.(pem|key|p12|pfx)$/i },
   { id: "credentials-file", re: /(^|\/)(credentials|secrets)(\.|$)/i },
+  { id: "inventory-file", re: /(^|\/)inventory(?![^/]*\.example\.)[^/]*\.ya?ml$/i },
+  {
+    id: "export-file",
+    re: /(^|\/)(?:export|exports|tenant-export|inventory-export)[^/]*\.(?:json|ya?ml|csv)$/i,
+  },
 ];
+
+const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\b/g;
+const GITHUB_REPO_RE =
+  /(?:https?:\/\/github\.com\/|git@github\.com:|(?<![\w.-])github\.com\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/g;
+const INTERNAL_HOST_RE =
+  /\b[a-z][a-z0-9+.-]*:\/\/(?:[^/\s@"'<>]+@)?(?:[a-z0-9-]+\.)+(?:internal|home\.arpa|lan|corp|intranet)\b/i;
 
 const HUNK_RE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
 export class GateConfigError extends Error {}
 
-export function loadDenylist(env = process.env) {
-  const raw = env[DENYLIST_ENV];
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    throw new GateConfigError(`${DENYLIST_ENV} is not set or empty; failing closed`);
+export function repositoryScope(env = process.env) {
+  const raw = env.GITHUB_REPOSITORY;
+  if (typeof raw !== "string") {
+    throw new GateConfigError("GITHUB_REPOSITORY is not set or malformed; failing closed");
   }
-  const entries = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"))
-    .map((line) => line.toLowerCase());
-  if (entries.length === 0) {
-    throw new GateConfigError(`${DENYLIST_ENV} has no usable entries; failing closed`);
+  const parts = raw.trim().split("/");
+  if (parts.length !== 2 || parts[0].length === 0 || parts[1].length === 0) {
+    throw new GateConfigError("GITHUB_REPOSITORY is not set or malformed; failing closed");
   }
-  return entries;
+  const owner = parts[0].trim().toLowerCase();
+  const repo = parts[1].trim().toLowerCase();
+  if (owner.length === 0 || repo.length === 0) {
+    throw new GateConfigError("GITHUB_REPOSITORY is not set or malformed; failing closed");
+  }
+  const allowed = new Set(PUBLIC_REPOSITORIES);
+  allowed.add(repo);
+  return { owner, allowed };
 }
 
-function sanitizedEnv() {
-  const env = { ...process.env };
-  delete env[DENYLIST_ENV];
-  return env;
+function isPlaceholderEmailDomain(domain) {
+  const lowered = domain.toLowerCase().replace(/\.$/, "");
+  if (lowered === "github.com" || lowered === "users.noreply.github.com") return true;
+  if (
+    PLACEHOLDER_EMAIL_DOMAINS.some((base) => lowered === base || lowered.endsWith(`.${base}`))
+  ) {
+    return true;
+  }
+  return PLACEHOLDER_EMAIL_SUFFIXES.some((suffix) => lowered.endsWith(suffix));
+}
+
+function tenantFindings(location, line, scope) {
+  const findings = [];
+  for (const match of line.matchAll(EMAIL_RE)) {
+    if (!isPlaceholderEmailDomain(match[1])) {
+      findings.push({ location, rule: "tenant-email" });
+      break;
+    }
+  }
+  for (const match of line.matchAll(GITHUB_REPO_RE)) {
+    const repoOwner = match[1].toLowerCase();
+    let repoName = match[2].toLowerCase();
+    if (repoName.endsWith(".git")) repoName = repoName.slice(0, -4);
+    if (repoOwner === scope.owner && !scope.allowed.has(repoName)) {
+      findings.push({ location, rule: "private-repo-url" });
+      break;
+    }
+  }
+  if (INTERNAL_HOST_RE.test(line)) {
+    findings.push({ location, rule: "internal-hostname" });
+  }
+  return findings;
+}
+
+function lineHasTenantReference(line, scope) {
+  return tenantFindings("", line, scope).length > 0;
 }
 
 function gitResult(root, args) {
   const result = spawnSync("git", ["-C", root, "-c", "core.quotePath=false", ...args], {
-    env: sanitizedEnv(),
+    env: process.env,
     maxBuffer: 64 * 1024 * 1024,
   });
   if (result.error || result.status !== 0) {
@@ -91,55 +143,44 @@ function mergeBase(root, base, head) {
   return value;
 }
 
-export function scanLine(location, line, denyEntries) {
+export function scanLine(location, line, scope) {
   const findings = [];
   for (const rule of SECRET_RULES) {
     if (rule.re.test(line)) findings.push({ location, rule: rule.id });
   }
-  const folded = line.toLowerCase();
-  for (const entry of denyEntries) {
-    if (folded.includes(entry)) {
-      findings.push({ location, rule: "tenant-denylist" });
-      break;
-    }
-  }
+  findings.push(...tenantFindings(location, line, scope));
   return findings;
 }
 
-export function scanText(location, text, denyEntries) {
+export function scanText(location, text, scope) {
   const findings = [];
   const lines = text.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
-    findings.push(...scanLine(`${location}:${index + 1}`, lines[index], denyEntries));
+    findings.push(...scanLine(`${location}:${index + 1}`, lines[index], scope));
   }
   return findings;
 }
 
-function pathHasDenylist(path, denyEntries) {
-  const folded = path.toLowerCase();
-  return denyEntries.some((entry) => folded.includes(entry));
-}
-
-function safeLocation(path, denyEntries) {
-  if (pathHasDenylist(path, denyEntries) || SECRET_RULES.some((rule) => rule.re.test(path))) {
+function safeLocation(path, scope) {
+  const sensitive =
+    SECRET_RULES.some((rule) => rule.re.test(path)) || lineHasTenantReference(path, scope);
+  if (sensitive) {
     const digest = createHash("sha256").update(path, "utf8").digest("hex").slice(0, 16);
     return `path-sha256:${digest}`;
   }
   return path;
 }
 
-export function scanPath(path, denyEntries) {
+export function scanPath(path, scope) {
   const findings = [];
-  const location = safeLocation(path, denyEntries);
+  const location = safeLocation(path, scope);
   for (const rule of SECRET_RULES) {
     if (rule.re.test(path)) findings.push({ location, rule: rule.id });
   }
   for (const rule of PATH_RULES) {
     if (rule.re.test(path)) findings.push({ location, rule: rule.id });
   }
-  if (pathHasDenylist(path, denyEntries)) {
-    findings.push({ location, rule: "tenant-denylist" });
-  }
+  findings.push(...tenantFindings(location, path, scope));
   return findings;
 }
 
@@ -214,9 +255,9 @@ export function parseNameStatus(text) {
   return entries;
 }
 
-function scanTouchedFile(root, headSha, path, denyEntries, findings) {
-  const location = safeLocation(path, denyEntries);
-  findings.push(...scanPath(path, denyEntries));
+function scanTouchedFile(root, headSha, path, scope, findings) {
+  const location = safeLocation(path, scope);
+  findings.push(...scanPath(path, scope));
   const listing = gitText(root, ["ls-tree", "-z", headSha, "--", path]);
   const entries = listing.split("\0").filter((entry) => entry.length > 0);
   if (entries.length !== 1) {
@@ -245,11 +286,11 @@ function scanTouchedFile(root, headSha, path, denyEntries, findings) {
     findings.push({ location, rule: "oversized-file" });
     return;
   }
-  findings.push(...scanText(location, blob.toString("utf8"), denyEntries));
+  findings.push(...scanText(location, blob.toString("utf8"), scope));
 }
 
 export function runGate({ root, base, head, env = process.env }) {
-  const denyEntries = loadDenylist(env);
+  const scope = repositoryScope(env);
   const gitRoot = resolve(root);
   const baseSha = revParse(gitRoot, base);
   const headSha = revParse(gitRoot, head);
@@ -261,7 +302,7 @@ export function runGate({ root, base, head, env = process.env }) {
     .filter((entry) => entry.length > 0);
   for (const sha of commits) {
     const message = gitText(gitRoot, ["show", "-s", "--format=%B", sha]);
-    findings.push(...scanText(`commit ${sha.slice(0, 12)}`, message, denyEntries));
+    findings.push(...scanText(`commit ${sha.slice(0, 12)}`, message, scope));
     const diff = gitText(gitRoot, [
       "diff-tree",
       "--root",
@@ -277,8 +318,8 @@ export function runGate({ root, base, head, env = process.env }) {
     ]);
     for (const entry of parseAddedLines(diff)) {
       if (entry.path) {
-        const location = safeLocation(entry.path, denyEntries);
-        findings.push(...scanLine(`${location}:${entry.line}`, entry.text, denyEntries));
+        const location = safeLocation(entry.path, scope);
+        findings.push(...scanLine(`${location}:${entry.line}`, entry.text, scope));
       }
     }
   }
@@ -294,8 +335,8 @@ export function runGate({ root, base, head, env = process.env }) {
   ]);
   for (const entry of parseAddedLines(netDiff)) {
     if (entry.path) {
-      const location = safeLocation(entry.path, denyEntries);
-      findings.push(...scanLine(`${location}:${entry.line}`, entry.text, denyEntries));
+      const location = safeLocation(entry.path, scope);
+      findings.push(...scanLine(`${location}:${entry.line}`, entry.text, scope));
     }
   }
 
@@ -311,7 +352,7 @@ export function runGate({ root, base, head, env = process.env }) {
   ]);
   const touched = parseNameStatus(nameStatus).filter((entry) => entry.code !== "D");
   for (const entry of touched) {
-    scanTouchedFile(gitRoot, headSha, entry.path, denyEntries, findings);
+    scanTouchedFile(gitRoot, headSha, entry.path, scope, findings);
   }
 
   const unique = new Map();
@@ -345,7 +386,7 @@ export function runCli(argv = process.argv.slice(2), env = process.env) {
   try {
     const args = parseArgs(argv);
     if (args.help) {
-      process.stdout.write("Usage: node publication-gate.mjs --root DIR --base REF --head REF\n");
+      process.stdout.write("Usage: node scripts/publication-gate.mjs --root DIR --base REF --head REF\n");
       return 0;
     }
     const result = runGate({ root: args.root, base: args.base, head: args.head, env });

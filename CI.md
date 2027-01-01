@@ -20,20 +20,25 @@ Required host-independent checks:
 `scripts/publication-gate.mjs` runs as a step inside
 `Checks / Source and secret scans` for pull requests and branch pushes. It scans
 only the proposed new commits and the files they touch for generic secret
-patterns and operator-supplied tenant reference terms; existing history and
-already-merged content are never scanned, rewritten or touched. Operators supply
-the newline-separated literal denylist through the repository secret
-`PUBLICATION_DENYLIST` (blank lines and `#` comments are ignored). The value is
-never committed; the gate fails closed when the secret is missing or empty and on
-any proposed line, path, touched file or commit message that matches. Merge
-commits are excluded from the per-commit scan so already-merged base content is
-not evaluated; the net proposed diff and touched files are still checked.
-Findings print only rule identifiers and a non-sensitive location (path/line,
-commit, or a `path-sha256:` anchor when a path itself matches a secret pattern
-or denylist term), never the matched value or denylist term. Issue identifiers
-such as `REYA-591` remain allowed in commit messages and
-comments. Pull requests use `.github/pull_request_template.md` for the
-public-repository hygiene checklist.
+patterns and generic tenant-reference rules; existing history and already-merged
+content are never scanned, rewritten or touched. The gate requires no
+operator-supplied secret or manual configuration beyond the repository identity
+provided by GitHub Actions. It fails closed on any proposed line, path, touched
+file or commit message that matches a secret pattern or a tenant-reference rule:
+non-placeholder email addresses (outside the `example.com`, `example.org`,
+`example.net`, `.example`, `.test`, `.invalid` and `.localhost` placeholders and
+GitHub noreply addresses), GitHub repository URLs for the repository owner
+outside the three public repositories, internal-only hostname URLs, and
+non-example inventory or export file paths. Specific installation, agent and
+project names that cannot be matched by a generic rule remain the
+responsibility of the pull-request checklist and review. Merge commits are
+excluded from the per-commit scan so already-merged base content is not
+evaluated; the net proposed diff and touched files are still checked. Findings
+print only rule identifiers and a non-sensitive location (path/line, commit, or
+a `path-sha256:` anchor when a path itself matches a secret or tenant-reference
+rule), never the matched value. Issue identifiers such as `REYA-591` remain
+allowed in commit messages and comments. Pull requests use
+`.github/pull_request_template.md` for the public-repository hygiene checklist.
 
 The `Conventional PR title` and `Pinned actions and no-overwrite` policy checks
 run in `.github/workflows/policy.yml` for every pull request, including
