@@ -3,6 +3,38 @@
 All notable changes are documented here. The project follows semantic
 versioning.
 
+## [1.2.0](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.1.2...v1.2.0) (2027-01-01)
+
+
+### Features
+
+* **llm:** authorize exact model aliases per role map (REYA-581) ([efa0e8a](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/efa0e8a3e738f90cbdeee8a39ab9c8685be993fb))
+* **llm:** per-alias LLM authorization map (REYA-581) ([f4e9ccf](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/f4e9ccf5654e10e1d6e70a1e8e9cb6be7687e874))
+* **security:** add future-change publication gate (REYA-591) ([a7d77b2](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/a7d77b263899d283c64859a2472255df33aec4f0))
+* **security:** add public repository publication gate (REYA-591) ([1d5ee59](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/1d5ee593f98ec1f78bfb8134eff36ce06cb8003b))
+* **security:** run publication gate in helper CI checks (REYA-591) ([355fcc6](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/355fcc6ceb5e2c80562965e2fb52fd527d2db207))
+
+
+### Bug Fixes
+
+* **security:** redact sensitive paths and skip merge commits in publication gate (REYA-591) ([708cf1e](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/708cf1ec7da368a25b8e7da09da523c6f71ce7a5))
+
+
+### Code Refactoring
+
+* **security:** drop publication denylist secret for built-in tenant rules (REYA-591) ([3f20e94](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/3f20e947cfa559ef277a04e8a8c021f5b89d4eec))
+
+
+### Tests
+
+* **acceptance:** add GAP-11 helper per-alias contract checks (REYA-589) ([6aa340e](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/6aa340e41fbc006676bf2e0016d54190f538632c))
+* **acceptance:** add GAP-11 helper per-alias contract checks (REYA-589) ([0ca2f05](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/0ca2f05bd11fcd77c7d2bee27a18c1c47760fb7f))
+
+
+### Continuous Integration
+
+* **security:** remove publication denylist secret handoff (REYA-591) ([70b3dba](https://github.com/reytech-foundry/keycloak-mcp-helper/commit/70b3dbaa89a570598489e772dcb7d178a3f6eddc))
+
 ## [1.1.2](https://github.com/reytech-foundry/keycloak-mcp-helper/compare/v1.1.1...v1.1.2) (2026-12-30)
 
 
